@@ -31,7 +31,8 @@
     "plugins": [
       "expo-router",
       "expo-sqlite",
-      "react-native-quick-crypto"
+      "react-native-quick-crypto",
+      "./plugins/withFrugalcialAndroid"
     ],
     "experiments": {
       "typedRoutes": false
