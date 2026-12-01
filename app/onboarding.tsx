@@ -1,10 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useContext, useEffect, useRef, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { Wallet } from 'lucide-react-native';
 import { formatIdr, parseIdrAmount } from '../src/domain/idr';
 import { useLedger } from '../src/ui/LedgerProvider';
 import { MIN_TOUCH_TARGET } from '../src/ui/accessibility';
-import { COLORS, RADIUS, SPACING, TABULAR_NUMS } from '../src/ui/theme';
+import { COLORS, FONTS, RADIUS, SPACING, TABULAR_NUMS } from '../src/ui/theme';
 
 const PRESET_QUOTAS = [
   { label: 'Rp50rb', value: 50_000 },
@@ -18,6 +27,12 @@ export interface OnboardingScreenProps {
 
 export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
   const router = useRouter();
+  const insets = useContext(SafeAreaInsetsContext) ?? {
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  };
   const { isReady, settings, setBaseQuota, updateSettings } = useLedger();
   const [digits, setDigits] = useState('100000');
   const initializedRef = useRef(false);
@@ -59,7 +74,7 @@ export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) 
         router.replace('/(tabs)');
       }
     } catch {
-      setErrorMsg('Enter a daily quota greater than Rp0.');
+      setErrorMsg('Masukkan kuota harian lebih dari Rp0.');
     } finally {
       setSaving(false);
     }
@@ -74,11 +89,27 @@ export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) 
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView
+      contentContainerStyle={[
+        styles.container,
+        {
+          paddingTop: Math.max(SPACING.xxl, insets.top + SPACING.lg),
+          paddingBottom: Math.max(SPACING.xxl, insets.bottom + SPACING.lg),
+        },
+      ]}
+    >
+      <View style={styles.brandHeader}>
+        <View style={styles.brandIconCircle}>
+          <Wallet size={22} strokeWidth={2} color={COLORS.pineDeep} />
+        </View>
+        <Text style={styles.brandName}>Frugalcial</Text>
+      </View>
+
       <View style={styles.sheet}>
         <Text style={styles.heading}>Batas jajan harian</Text>
         <Text style={styles.subtitle}>
-          Pilih nominal aman per hari. Sisa kuota tengah malam otomatis masuk Safe Savings.
+          Pilih nominal aman per hari. Sisa kuota tengah malam otomatis masuk
+          Safe Savings — 100% tersimpan lokal di perangkatmu.
         </Text>
 
         <View style={styles.presetsRow}>
@@ -107,17 +138,22 @@ export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) 
           })}
         </View>
 
-        <TextInput
-          value={digits}
-          onChangeText={(t) => {
-            setDigits(t.replace(/\D/g, ''));
-            setErrorMsg(null);
-          }}
-          keyboardType="number-pad"
-          placeholder="100000"
-          style={[styles.input, TABULAR_NUMS]}
-          accessibilityLabel="Kuota harian IDR"
-        />
+        <View style={styles.inputWell}>
+          <Text style={styles.inputPrefix}>Rp</Text>
+          <TextInput
+            value={digits}
+            onChangeText={(t) => {
+              setDigits(t.replace(/\D/g, ''));
+              setErrorMsg(null);
+            }}
+            keyboardType="number-pad"
+            placeholder="100000"
+            placeholderTextColor={COLORS.inkSecondary}
+            style={[styles.input, TABULAR_NUMS]}
+            accessibilityLabel="Kuota harian IDR"
+          />
+        </View>
+
         <Text style={[styles.preview, TABULAR_NUMS]}>
           {`${formatIdr(numericValue)} / hari`}
         </Text>
@@ -125,31 +161,40 @@ export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) 
         <Pressable
           onPress={() => setShowHelper((v) => !v)}
           style={styles.helperToggle}
+          accessibilityRole="button"
         >
           <Text style={styles.helperToggleText}>
-            {showHelper ? 'Tutup hitung bulanan' : 'Hitung dari anggaran bulanan ÷ 30'}
+            {showHelper
+              ? 'Tutup hitung bulanan'
+              : 'Hitung dari anggaran bulanan ÷ 30'}
           </Text>
         </Pressable>
 
         {showHelper ? (
           <View style={styles.helperBox}>
-            <Text style={styles.mutedText}>Anggaran makan/jajan 1 bulan (IDR):</Text>
-            <TextInput
-              value={monthlyInput}
-              onChangeText={applyMonthlyHelper}
-              keyboardType="number-pad"
-              placeholder="3000000"
-              style={[styles.input, TABULAR_NUMS]}
-            />
+            <Text style={styles.mutedText}>
+              Anggaran makan/jajan 1 bulan (IDR):
+            </Text>
+            <View style={styles.inputWell}>
+              <Text style={styles.inputPrefix}>Rp</Text>
+              <TextInput
+                value={monthlyInput}
+                onChangeText={applyMonthlyHelper}
+                keyboardType="number-pad"
+                placeholder="3000000"
+                placeholderTextColor={COLORS.inkSecondary}
+                style={[styles.input, TABULAR_NUMS]}
+              />
+            </View>
           </View>
         ) : null}
 
         {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
 
         <Pressable
-          onPress={handleSubmit}
+          onPress={() => void handleSubmit()}
           disabled={saving}
-          style={styles.primaryBtn}
+          style={[styles.primaryBtn, saving && styles.primaryBtnDisabled]}
           accessibilityRole="button"
         >
           <Text style={styles.primaryBtnText}>Mulai Pantau Kuota</Text>
@@ -164,33 +209,57 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.bgCanvas,
+    backgroundColor: COLORS.sageCanvas,
   },
   container: {
     flexGrow: 1,
-    padding: SPACING.xxl,
-    backgroundColor: COLORS.bgCanvas,
+    paddingHorizontal: SPACING.lg,
+    backgroundColor: COLORS.sageCanvas,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.lg,
+  },
+  brandHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  brandIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.matchaBright,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  brandName: {
+    fontFamily: FONTS.headingBold,
+    fontSize: 22,
+    fontWeight: '700',
+    color: COLORS.pineDeep,
+    letterSpacing: -0.3,
+  },
   sheet: {
     width: '100%',
-    maxWidth: 520,
-    backgroundColor: COLORS.bgSurface,
-    borderColor: COLORS.borderHairline,
+    maxWidth: 480,
+    backgroundColor: COLORS.surfaceWhite,
+    borderColor: COLORS.borderSage,
     borderWidth: 1,
     borderRadius: RADIUS.lg,
     padding: SPACING.xxl,
     gap: SPACING.md,
   },
   heading: {
+    fontFamily: FONTS.headingBold,
     fontSize: 22,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
+    fontWeight: '700',
+    color: COLORS.pineDeep,
+    letterSpacing: -0.3,
   },
   subtitle: {
+    fontFamily: FONTS.bodyRegular,
     fontSize: 14,
-    color: COLORS.textSecondary,
+    color: COLORS.inkSecondary,
     lineHeight: 20,
   },
   presetsRow: {
@@ -199,38 +268,56 @@ const styles = StyleSheet.create({
   },
   presetChip: {
     flex: 1,
-    minHeight: MIN_TOUCH_TARGET,
-    borderRadius: RADIUS.sm,
+    minHeight: Math.max(48, MIN_TOUCH_TARGET),
+    borderRadius: RADIUS.pill,
     borderWidth: 1,
-    borderColor: COLORS.borderHairline,
-    backgroundColor: COLORS.bgSubtle,
+    borderColor: COLORS.borderSage,
+    backgroundColor: COLORS.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   presetChipActive: {
-    backgroundColor: COLORS.accentSurface,
-    borderColor: COLORS.accent,
+    backgroundColor: COLORS.matchaSoft,
+    borderColor: COLORS.pineDeep,
   },
   presetText: {
-    color: COLORS.textPrimary,
-    fontWeight: '500',
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.inkPrimary,
+    fontWeight: '600',
+    fontSize: 13,
   },
   presetTextActive: {
-    color: COLORS.accent,
+    color: COLORS.pineDeep,
+    fontWeight: '700',
+  },
+  inputWell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    borderWidth: 1,
+    borderColor: COLORS.borderSage,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: SPACING.md,
+    minHeight: 52,
+    backgroundColor: COLORS.sageCanvas,
+  },
+  inputPrefix: {
+    fontFamily: FONTS.bodySemiBold,
+    fontSize: 16,
     fontWeight: '600',
+    color: COLORS.inkSecondary,
   },
   input: {
-    borderWidth: 1,
-    borderColor: COLORS.borderHairline,
-    borderRadius: RADIUS.sm,
-    paddingHorizontal: SPACING.md,
-    minHeight: MIN_TOUCH_TARGET,
-    fontSize: 18,
-    color: COLORS.textPrimary,
-    backgroundColor: COLORS.bgCanvas,
+    flex: 1,
+    minHeight: 48,
+    fontFamily: FONTS.bodyBold,
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.pineDeep,
   },
   preview: {
-    color: COLORS.textSecondary,
+    fontFamily: FONTS.bodyMedium,
+    color: COLORS.inkSecondary,
     fontSize: 14,
   },
   helperToggle: {
@@ -238,32 +325,39 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   helperToggleText: {
-    color: COLORS.accent,
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.stateNormalText,
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   helperBox: {
     gap: SPACING.sm,
   },
   mutedText: {
-    color: COLORS.textSecondary,
+    fontFamily: FONTS.bodyRegular,
+    color: COLORS.inkSecondary,
     fontSize: 13,
   },
   errorText: {
-    color: '#991B1B',
+    fontFamily: FONTS.bodyMedium,
+    color: COLORS.stateDepletedText,
     fontSize: 13,
   },
   primaryBtn: {
-    minHeight: 48,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.textPrimary,
+    minHeight: 52,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.pineDeep,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: SPACING.sm,
+    marginTop: SPACING.xs,
+  },
+  primaryBtnDisabled: {
+    opacity: 0.55,
   },
   primaryBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
+    fontFamily: FONTS.headingBold,
+    color: COLORS.inkOnDark,
+    fontWeight: '700',
     fontSize: 15,
   },
 });

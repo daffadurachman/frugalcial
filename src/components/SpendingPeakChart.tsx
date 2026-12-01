@@ -1,8 +1,9 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { BellRing } from 'lucide-react-native';
 import { formatIdr } from '../domain/idr';
 import { MIN_TOUCH_TARGET, scaledFont } from '../ui/accessibility';
-import { COLORS, RADIUS, SPACING, TABULAR_NUMS } from '../ui/theme';
+import { COLORS, FONTS, RADIUS, SPACING, TABULAR_NUMS } from '../ui/theme';
 
 export interface ChartBarDatum {
   readonly key: string;
@@ -16,6 +17,8 @@ export interface SpendingPeakChartProps {
   readonly bars: readonly ChartBarDatum[];
   readonly onSelectBar: (key: string) => void;
   readonly fontScale: number;
+  readonly peakReminderEnabled?: boolean;
+  readonly onTogglePeakReminder?: (next: boolean) => void;
 }
 
 export function SpendingPeakChart({
@@ -23,6 +26,8 @@ export function SpendingPeakChart({
   bars,
   onSelectBar,
   fontScale,
+  peakReminderEnabled = false,
+  onTogglePeakReminder,
 }: SpendingPeakChartProps) {
   const maxVal = bars.reduce((acc, b) => Math.max(acc, b.value), 0);
   const peakBar = bars.find((b) => b.isPeak) ?? null;
@@ -30,30 +35,26 @@ export function SpendingPeakChart({
   return (
     <View style={styles.card}>
       <Text
-        style={[
-          styles.title,
-          { fontSize: scaledFont(16, fontScale) },
-        ]}
+        style={[styles.title, { fontSize: scaledFont(16, fontScale) }]}
       >
         {title}
       </Text>
 
       {peakBar ? (
-        <Text
-          style={[
-            styles.peakSummary,
-            TABULAR_NUMS,
-            { fontSize: scaledFont(13, fontScale) },
-          ]}
-        >
-          {`Puncak: ${peakBar.label} (${formatIdr(peakBar.value)})`}
-        </Text>
+        <View style={styles.peakPill}>
+          <Text
+            style={[
+              styles.peakSummary,
+              TABULAR_NUMS,
+              { fontSize: scaledFont(13, fontScale) },
+            ]}
+          >
+            {`Puncak: ${peakBar.label} (${formatIdr(peakBar.value)})`}
+          </Text>
+        </View>
       ) : (
         <Text
-          style={[
-            styles.emptyText,
-            { fontSize: scaledFont(13, fontScale) },
-          ]}
+          style={[styles.emptyText, { fontSize: scaledFont(13, fontScale) }]}
         >
           Grafik muncul setelah transaksi pengeluaran pertama tercatat.
         </Text>
@@ -61,7 +62,8 @@ export function SpendingPeakChart({
 
       <View style={styles.list}>
         {bars.map((bar) => {
-          const widthPct = maxVal > 0 ? Math.max(6, Math.round((bar.value / maxVal) * 100)) : 0;
+          const widthPct =
+            maxVal > 0 ? Math.max(8, Math.round((bar.value / maxVal) * 100)) : 0;
           return (
             <Pressable
               key={bar.key}
@@ -84,7 +86,9 @@ export function SpendingPeakChart({
                     styles.barFill,
                     {
                       width: `${widthPct}%`,
-                      backgroundColor: bar.isPeak ? COLORS.accent : '#9CA3AF',
+                      backgroundColor: bar.isPeak
+                        ? COLORS.pineDeep
+                        : COLORS.matchaPill,
                     },
                   ]}
                 />
@@ -93,6 +97,7 @@ export function SpendingPeakChart({
                 style={[
                   styles.barValue,
                   TABULAR_NUMS,
+                  bar.isPeak && styles.barValuePeak,
                   { fontSize: scaledFont(12, fontScale) },
                 ]}
               >
@@ -102,29 +107,67 @@ export function SpendingPeakChart({
           );
         })}
       </View>
+
+      {onTogglePeakReminder ? (
+        <View style={styles.reminderStrip}>
+          <View style={styles.reminderLeft}>
+            <BellRing size={16} strokeWidth={2} color={COLORS.stateNormalText} />
+            <Text
+              style={[
+                styles.reminderText,
+                { fontSize: scaledFont(13, fontScale) },
+              ]}
+            >
+              Ingatkan 30 menit sebelum jam rawan boros
+            </Text>
+          </View>
+          <Switch
+            testID="peak-reminder-switch"
+            value={peakReminderEnabled}
+            onValueChange={onTogglePeakReminder}
+            trackColor={{
+              false: COLORS.borderSage,
+              true: COLORS.matchaBright,
+            }}
+            thumbColor={
+              peakReminderEnabled ? COLORS.pineDeep : COLORS.surfaceWhite
+            }
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: COLORS.bgSurface,
-    borderColor: COLORS.borderHairline,
+    backgroundColor: COLORS.surfaceWhite,
+    borderColor: COLORS.borderSage,
     borderWidth: 1,
     borderRadius: RADIUS.lg,
     padding: SPACING.xl,
     gap: SPACING.md,
   },
   title: {
-    fontWeight: '600',
-    color: COLORS.textPrimary,
+    fontFamily: FONTS.headingBold,
+    fontWeight: '700',
+    color: COLORS.pineDeep,
+  },
+  peakPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.matchaSoft,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
   },
   peakSummary: {
-    color: COLORS.accent,
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.stateNormalText,
     fontWeight: '600',
   },
   emptyText: {
-    color: COLORS.textMuted,
+    fontFamily: FONTS.bodyRegular,
+    color: COLORS.inkSecondary,
   },
   list: {
     gap: SPACING.sm,
@@ -137,27 +180,59 @@ const styles = StyleSheet.create({
   },
   barLabel: {
     width: 56,
-    color: COLORS.textSecondary,
+    fontFamily: FONTS.bodyMedium,
+    color: COLORS.inkSecondary,
     fontWeight: '500',
   },
   barLabelPeak: {
-    color: COLORS.textPrimary,
-    fontWeight: '600',
+    fontFamily: FONTS.headingBold,
+    color: COLORS.pineDeep,
+    fontWeight: '700',
   },
   barTrack: {
     flex: 1,
     height: 12,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.barTrack,
+    borderRadius: RADIUS.xs,
+    backgroundColor: COLORS.surfaceMuted,
     overflow: 'hidden',
   },
   barFill: {
     height: '100%',
-    borderRadius: RADIUS.sm,
+    borderRadius: RADIUS.xs,
   },
   barValue: {
-    width: 96,
+    width: 92,
     textAlign: 'right',
-    color: COLORS.textPrimary,
+    fontFamily: FONTS.bodyMedium,
+    color: COLORS.inkSecondary,
+  },
+  barValuePeak: {
+    fontFamily: FONTS.bodyBold,
+    color: COLORS.pineDeep,
+    fontWeight: '700',
+  },
+  reminderStrip: {
+    marginTop: SPACING.xs,
+    backgroundColor: COLORS.matchaSoft,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    minHeight: Math.max(48, MIN_TOUCH_TARGET),
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  reminderLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  reminderText: {
+    flex: 1,
+    fontFamily: FONTS.bodyMedium,
+    fontWeight: '500',
+    color: COLORS.stateNormalText,
   },
 });

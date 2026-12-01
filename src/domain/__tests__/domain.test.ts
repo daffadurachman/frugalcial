@@ -64,6 +64,8 @@ describe('Runtime Zod boundary schemas', () => {
       onboarding_completed: false,
       last_alert_date_20: null,
       last_alert_date_0: null,
+      privacy_mask_enabled: false,
+      peak_reminder_enabled: false,
     });
 
     const parsed = parseAppSettingsKV({

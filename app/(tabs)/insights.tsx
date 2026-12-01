@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -10,7 +10,12 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { SpendingPeakChart, type ChartBarDatum } from '../../src/components/SpendingPeakChart';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import {
+  SpendingPeakChart,
+  type ChartBarDatum,
+} from '../../src/components/SpendingPeakChart';
+import { SpendingPulseGrid } from '../../src/components/SpendingPulseGrid';
 import { TransactionRow } from '../../src/components/TransactionRow';
 import { parseLocalDate, parseLocalHour } from '../../src/domain/dates';
 import {
@@ -26,7 +31,14 @@ import {
   MIN_TOUCH_TARGET,
   scaledFont,
 } from '../../src/ui/accessibility';
-import { COLORS, RADIUS, SPACING, TABULAR_NUMS } from '../../src/ui/theme';
+import {
+  COLORS,
+  ELEVATION,
+  FONTS,
+  RADIUS,
+  SPACING,
+  TABULAR_NUMS,
+} from '../../src/ui/theme';
 
 type ChartMode = '7d' | '30d' | 'hours';
 
@@ -41,14 +53,22 @@ interface DrillDownState {
 export default function InsightsScreen() {
   const router = useRouter();
   const { fontScale: osScale } = useWindowDimensions();
+  const insets = useContext(SafeAreaInsetsContext) ?? {
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  };
   const {
     isReady,
     settings,
     insights,
+    habitSummary,
     insightsWindowDays,
     savingsBalance,
     loadInsights,
     adjustSavings,
+    updateSettings,
     getTransactionsByBucket,
   } = useLedger();
 
@@ -148,22 +168,58 @@ export default function InsightsScreen() {
     : 1;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView
+      contentContainerStyle={[
+        styles.container,
+        { paddingTop: Math.max(SPACING.lg, insets.top + SPACING.sm) },
+      ]}
+    >
       <View style={styles.column}>
+        <Text
+          style={[styles.screenTitle, { fontSize: scaledFont(22, effectiveScale) }]}
+        >
+          Analitik
+        </Text>
+
+        <View style={styles.tabsRow}>
+          {(['7d', '30d', 'hours'] as const).map((tab) => (
+            <Pressable
+              key={tab}
+              onPress={() => void switchMode(tab)}
+              style={[styles.modeChip, mode === tab && styles.modeChipActive]}
+              accessibilityRole="button"
+            >
+              <Text
+                style={[
+                  styles.modeChipText,
+                  mode === tab && styles.modeChipTextActive,
+                ]}
+              >
+                {tab === '7d' ? '7 Hari' : tab === '30d' ? '30 Hari' : 'Per Jam'}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
         <View style={styles.savingsCard}>
-          <Text
-            style={[
-              styles.savingsLabel,
-              { fontSize: scaledFont(13, effectiveScale) },
-            ]}
-          >
-            Safe Savings
-          </Text>
+          <View style={styles.savingsHeader}>
+            <Text
+              style={[
+                styles.savingsLabel,
+                { fontSize: scaledFont(13, effectiveScale) },
+              ]}
+            >
+              Safe Savings
+            </Text>
+            <View style={styles.savingsBadge}>
+              <Text style={styles.savingsBadgeText}>Celengan Aman</Text>
+            </View>
+          </View>
           <Text
             style={[
               styles.savingsAmount,
               TABULAR_NUMS,
-              { fontSize: scaledFont(24, effectiveScale) },
+              { fontSize: scaledFont(28, effectiveScale) },
             ]}
           >
             {formatIdr(savingsBalance)}
@@ -171,15 +227,17 @@ export default function InsightsScreen() {
           <View style={styles.savingsActions}>
             <Pressable
               onPress={() => void tryAdjustSavings('withdrawal', 10_000, false)}
-              style={styles.adjustBtn}
+              style={styles.darkPillBtn}
+              accessibilityRole="button"
             >
-              <Text style={styles.adjustBtnText}>Tarik -Rp10rb</Text>
+              <Text style={styles.darkPillBtnText}>Tarik -Rp10rb</Text>
             </Pressable>
             <Pressable
               onPress={() => void tryAdjustSavings('adjustment', 10_000, false)}
-              style={styles.adjustBtn}
+              style={styles.lightPillBtn}
+              accessibilityRole="button"
             >
-              <Text style={styles.adjustBtnText}>Tambah +Rp10rb</Text>
+              <Text style={styles.lightPillBtnText}>Tambah +Rp10rb</Text>
             </Pressable>
           </View>
           <View style={styles.customRow}>
@@ -191,60 +249,56 @@ export default function InsightsScreen() {
               }}
               keyboardType="number-pad"
               placeholder="Nominal IDR"
-              placeholderTextColor={COLORS.textMuted}
+              placeholderTextColor={COLORS.inkOnDarkMuted}
               style={[styles.customInput, TABULAR_NUMS]}
             />
             <Pressable
               onPress={() =>
                 void tryAdjustSavings('withdrawal', customAmount, true)
               }
-              style={styles.adjustBtn}
+              style={styles.darkPillBtn}
+              accessibilityRole="button"
             >
-              <Text style={styles.adjustBtnText}>Tarik</Text>
+              <Text style={styles.darkPillBtnText}>Tarik</Text>
             </Pressable>
             <Pressable
               onPress={() =>
                 void tryAdjustSavings('adjustment', customAmount, true)
               }
-              style={styles.adjustBtn}
+              style={styles.lightPillBtn}
+              accessibilityRole="button"
             >
-              <Text style={styles.adjustBtnText}>Tambah</Text>
+              <Text style={styles.lightPillBtnText}>Tambah</Text>
             </Pressable>
           </View>
           {savingsError ? (
-            <Text style={styles.errorText}>{savingsError}</Text>
+            <Text style={styles.errorOnDark}>{savingsError}</Text>
           ) : null}
-        </View>
-
-        <View style={styles.tabsRow}>
-          {(['7d', '30d', 'hours'] as const).map((tab) => (
-            <Pressable
-              key={tab}
-              onPress={() => void switchMode(tab)}
-              style={[styles.modeChip, mode === tab && styles.modeChipActive]}
-            >
-              <Text
-                style={[
-                  styles.modeChipText,
-                  mode === tab && styles.modeChipTextActive,
-                ]}
-              >
-                {tab === '7d' ? '7 hari' : tab === '30d' ? '30 hari' : 'Jam puncak'}
-              </Text>
-            </Pressable>
-          ))}
         </View>
 
         <SpendingPeakChart
           title={
             mode === 'hours'
-              ? `Puncak pengeluaran per jam (${insightsWindowDays}h)`
+              ? `Puncak pengeluaran per jam (${insightsWindowDays} hari)`
               : `Pengeluaran ${mode === '30d' ? '30' : '7'} hari terakhir`
           }
           bars={bars}
           onSelectBar={(key) => void handleSelectBar(key)}
           fontScale={effectiveScale}
+          peakReminderEnabled={settings.peak_reminder_enabled}
+          onTogglePeakReminder={(next) =>
+            void updateSettings({ peak_reminder_enabled: next })
+          }
         />
+
+        {habitSummary ? (
+          <SpendingPulseGrid
+            days={habitSummary.pulse14Days}
+            controlledDaysLast7={habitSummary.controlledDaysLast7}
+            trackedDaysLast7={habitSummary.trackedDaysLast7}
+            fontScale={effectiveScale}
+          />
+        ) : null}
       </View>
 
       <Modal visible={drillState !== null} animationType="slide" transparent>
@@ -257,6 +311,7 @@ export default function InsightsScreen() {
               <Pressable
                 onPress={() => setDrillState(null)}
                 style={styles.closeBtn}
+                accessibilityRole="button"
               >
                 <Text style={styles.closeBtnText}>Tutup</Text>
               </Pressable>
@@ -289,9 +344,9 @@ export default function InsightsScreen() {
                       drillState.page - 1
                     )
                   }
-                  style={styles.adjustBtn}
+                  style={styles.pageBtn}
                 >
-                  <Text style={styles.adjustBtnText}>Sebelumnya</Text>
+                  <Text style={styles.pageBtnText}>Sebelumnya</Text>
                 </Pressable>
                 <Text style={styles.muted}>
                   {`${drillState.page} / ${totalPages}`}
@@ -305,9 +360,9 @@ export default function InsightsScreen() {
                       drillState.page + 1
                     )
                   }
-                  style={styles.adjustBtn}
+                  style={styles.pageBtn}
                 >
-                  <Text style={styles.adjustBtnText}>Berikutnya</Text>
+                  <Text style={styles.pageBtnText}>Berikutnya</Text>
                 </Pressable>
               </View>
             ) : null}
@@ -323,11 +378,12 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.bgCanvas,
+    backgroundColor: COLORS.sageCanvas,
   },
   container: {
-    padding: SPACING.lg,
-    backgroundColor: COLORS.bgCanvas,
+    paddingHorizontal: SPACING.lg,
+    paddingBottom: 112,
+    backgroundColor: COLORS.sageCanvas,
     alignItems: 'center',
   },
   column: {
@@ -335,41 +391,105 @@ const styles = StyleSheet.create({
     maxWidth: 760,
     gap: SPACING.lg,
   },
-  savingsCard: {
-    backgroundColor: COLORS.bgSurface,
-    borderColor: COLORS.borderHairline,
+  screenTitle: {
+    fontFamily: FONTS.headingBold,
+    fontWeight: '700',
+    color: COLORS.pineDeep,
+    letterSpacing: -0.3,
+  },
+  tabsRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  modeChip: {
+    flex: 1,
+    minHeight: MIN_TOUCH_TARGET,
+    borderRadius: RADIUS.pill,
     borderWidth: 1,
-    borderRadius: RADIUS.lg,
+    borderColor: COLORS.borderSage,
+    backgroundColor: COLORS.surfaceWhite,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeChipActive: {
+    backgroundColor: COLORS.pineDeep,
+    borderColor: COLORS.pineDeep,
+  },
+  modeChipText: {
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.inkSecondary,
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  modeChipTextActive: {
+    color: COLORS.inkOnDark,
+  },
+  savingsCard: {
+    backgroundColor: COLORS.pineDeep,
+    borderRadius: RADIUS.xl,
     padding: SPACING.xl,
+    gap: SPACING.md,
+  },
+  savingsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: SPACING.sm,
   },
   savingsLabel: {
-    color: COLORS.textSecondary,
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.inkOnDarkMuted,
     fontWeight: '600',
   },
-  savingsAmount: {
-    color: COLORS.textPrimary,
+  savingsBadge: {
+    backgroundColor: COLORS.matchaBright,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+  },
+  savingsBadgeText: {
+    fontFamily: FONTS.headingSemiBold,
+    fontSize: 11,
     fontWeight: '600',
+    color: COLORS.pineDeep,
+  },
+  savingsAmount: {
+    fontFamily: FONTS.bodyBold,
+    color: COLORS.inkOnDark,
+    fontWeight: '700',
+    letterSpacing: -0.5,
   },
   savingsActions: {
     flexDirection: 'row',
     gap: SPACING.sm,
     flexWrap: 'wrap',
-    marginTop: SPACING.xs,
   },
-  adjustBtn: {
+  darkPillBtn: {
     minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.sm,
-    borderWidth: 1,
-    borderColor: COLORS.borderHairline,
-    backgroundColor: COLORS.bgSubtle,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.pineSurface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  adjustBtnText: {
-    color: COLORS.textPrimary,
-    fontWeight: '500',
+  darkPillBtnText: {
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.inkOnDark,
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  lightPillBtn: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.surfaceWhite,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lightPillBtnText: {
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.pineDeep,
+    fontWeight: '600',
     fontSize: 13,
   },
   customRow: {
@@ -383,14 +503,16 @@ const styles = StyleSheet.create({
     minWidth: 120,
     minHeight: MIN_TOUCH_TARGET,
     borderWidth: 1,
-    borderColor: COLORS.borderHairline,
-    borderRadius: RADIUS.sm,
+    borderColor: COLORS.insetDashedOnDark,
+    borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.md,
-    color: COLORS.textPrimary,
-    backgroundColor: COLORS.bgCanvas,
+    color: COLORS.inkOnDark,
+    backgroundColor: COLORS.pineSurface,
+    fontFamily: FONTS.bodyMedium,
   },
-  errorText: {
-    color: '#991B1B',
+  errorOnDark: {
+    fontFamily: FONTS.bodyMedium,
+    color: COLORS.stateDepletedBg,
     fontSize: 12,
     fontWeight: '500',
   },
@@ -400,46 +522,37 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: SPACING.sm,
   },
-  tabsRow: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-  },
-  modeChip: {
-    flex: 1,
+  pageBtn: {
     minHeight: MIN_TOUCH_TARGET,
-    borderRadius: RADIUS.sm,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.pill,
     borderWidth: 1,
-    borderColor: COLORS.borderHairline,
-    backgroundColor: COLORS.bgSurface,
+    borderColor: COLORS.borderSage,
+    backgroundColor: COLORS.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modeChipActive: {
-    backgroundColor: COLORS.textPrimary,
-    borderColor: COLORS.textPrimary,
-  },
-  modeChipText: {
-    color: COLORS.textSecondary,
-    fontWeight: '500',
-  },
-  modeChipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '600',
+  pageBtnText: {
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.pineDeep,
+    fontSize: 13,
   },
   muted: {
-    color: COLORS.textMuted,
+    fontFamily: FONTS.bodyRegular,
+    color: COLORS.inkSecondary,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: COLORS.overlayScrim,
     justifyContent: 'flex-end',
   },
   modalCard: {
-    backgroundColor: COLORS.bgSurface,
-    borderTopLeftRadius: RADIUS.lg,
-    borderTopRightRadius: RADIUS.lg,
+    backgroundColor: COLORS.surfaceWhite,
+    borderTopLeftRadius: RADIUS.xl,
+    borderTopRightRadius: RADIUS.xl,
     padding: SPACING.lg,
-    maxHeight: '70%',
+    maxHeight: '72%',
+    ...ELEVATION.overlay,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -448,17 +561,19 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   modalTitle: {
-    fontWeight: '600',
+    fontFamily: FONTS.headingBold,
+    fontWeight: '700',
     fontSize: 16,
-    color: COLORS.textPrimary,
+    color: COLORS.pineDeep,
   },
   closeBtn: {
     minHeight: MIN_TOUCH_TARGET,
     justifyContent: 'center',
-    paddingHorizontal: SPACING.sm,
+    paddingHorizontal: SPACING.md,
   },
   closeBtnText: {
-    color: COLORS.accent,
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.stateNormalText,
     fontWeight: '600',
   },
 });

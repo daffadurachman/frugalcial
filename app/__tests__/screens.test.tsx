@@ -38,13 +38,20 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
     await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
     const onDone = jest.fn();
 
-    const { getByText } = await render(
+    const { getByText, getByLabelText } = await render(
       <LedgerProvider testDb={db}>
         <OnboardingScreen onComplete={onDone} />
       </LedgerProvider>
     );
 
     await waitFor(() => expect(getByText('Rp100rb')).toBeTruthy());
+    // Validation error is Bahasa Indonesia when nominal is 0
+    await fireEvent.changeText(getByLabelText('Kuota harian IDR'), '0');
+    await fireEvent.press(getByText('Mulai Pantau Kuota'));
+    await waitFor(() =>
+      expect(getByText('Masukkan kuota harian lebih dari Rp0.')).toBeTruthy()
+    );
+
     await fireEvent.press(getByText('Rp100rb'));
     await fireEvent.press(getByText('Mulai Pantau Kuota'));
 
@@ -254,7 +261,7 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
     expect((await ledger.getQuotaSnapshot()).spent).toBe(40_000);
   });
 
-  test('SCR-04 Insights displays peak chart and adjusts Safe Savings', async () => {
+  test('SCR-04 Insights displays peak chart, pre-peak reminder toggle, 14-day pulse, and adjusts Safe Savings', async () => {
     const db = createNodeSqliteExecutor(':memory:');
     await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
     const ledger = createBudgetLedger(db);
@@ -265,13 +272,21 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
       yesterday
     );
 
-    const { getByText, getAllByPlaceholderText } = await render(
+    const { getByText, getByTestId, getAllByPlaceholderText } = await render(
       <LedgerProvider testDb={db}>
         <InsightsScreen />
       </LedgerProvider>
     );
 
     await waitFor(() => expect(getByText('Rp60.000')).toBeTruthy());
+    expect(getByText(/hari terakhir sesuai kuota/)).toBeTruthy();
+    expect(getByText('Ingatkan 30 menit sebelum jam rawan boros')).toBeTruthy();
+
+    await fireEvent(getByTestId('peak-reminder-switch'), 'valueChange', true);
+    await waitFor(async () => {
+      expect((await ledger.getSettings()).peak_reminder_enabled).toBe(true);
+    });
+
     await fireEvent.press(getByText('Tarik -Rp10rb'));
     await waitFor(() => expect(getByText('Rp50.000')).toBeTruthy());
 
@@ -288,7 +303,7 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
     );
   });
 
-  test('SCR-05 Settings defaults auto-deduct OFF and exposes Saweria, Ko-fi, and GitHub links', async () => {
+  test('SCR-05 Settings uses full Bahasa Indonesia labels, defaults auto-deduct OFF, and exposes backup & community links', async () => {
     const db = createNodeSqliteExecutor(':memory:');
     await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
 
@@ -299,12 +314,18 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
     );
 
     await waitFor(() =>
-      expect(getByText('Auto-deduct verified bank alerts')).toBeTruthy()
+      expect(
+        getByText('Potong kuota otomatis dari notifikasi terverifikasi')
+      ).toBeTruthy()
     );
     const toggle = getByTestId('auto-deduct-switch');
     expect(toggle.props.value).toBe(false);
 
-    // Local .frugalcial export & restore UI controls must exist
+    expect(getByText('Simpan ke Safe Savings')).toBeTruthy();
+    expect(getByText('Akumulasi')).toBeTruthy();
+    expect(getByText('Tanya Tiap Hari')).toBeTruthy();
+    expect(getByText('Perbarui Aturan Parser Bank')).toBeTruthy();
+    expect(getByText('Mode Ringkas')).toBeTruthy();
     expect(getByText('Ekspor .frugalcial')).toBeTruthy();
     expect(getByText('Pulihkan .frugalcial')).toBeTruthy();
     expect(getByText('Status Listener Android')).toBeTruthy();
