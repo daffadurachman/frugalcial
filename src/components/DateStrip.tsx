@@ -125,7 +125,6 @@ const styles = StyleSheet.create({
   },
   weekdayText: {
     fontFamily: FONTS.headingSemiBold,
-    fontWeight: '600',
     color: COLORS.inkSecondary,
   },
   weekdayToday: {
@@ -133,12 +132,10 @@ const styles = StyleSheet.create({
   },
   dayNumText: {
     fontFamily: FONTS.bodySemiBold,
-    fontWeight: '600',
     color: COLORS.inkPrimary,
   },
   dayNumToday: {
     fontFamily: FONTS.bodyBold,
-    fontWeight: '700',
     color: COLORS.pineDeep,
   },
   dot: {
@@ -163,7 +160,6 @@ const styles = StyleSheet.create({
   },
   ratioText: {
     fontFamily: FONTS.bodyMedium,
-    fontWeight: '500',
     color: COLORS.inkSecondary,
   },
 });

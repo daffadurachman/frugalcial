@@ -24,6 +24,11 @@ export function SpendingPulseGrid({
   trackedDaysLast7,
   fontScale,
 }: SpendingPulseGridProps) {
+  const rows: readonly (readonly PulseDayDatum[])[] = [
+    days.slice(0, 7),
+    days.slice(7, 14),
+  ];
+
   return (
     <View style={styles.card}>
       <View style={styles.headerRow}>
@@ -45,30 +50,39 @@ export function SpendingPulseGrid({
         ) : null}
       </View>
 
-      <View style={styles.gridRow}>
-        {days.map((day) => {
-          const dayNum = day.date.slice(8);
-          return (
-            <View key={day.date} style={styles.cellWrap}>
-              <View
-                testID={`pulse-cell-${day.date}`}
-                style={[
-                  styles.cellBar,
-                  { backgroundColor: PULSE_RAMP[day.level] },
-                ]}
-              />
-              <Text
-                style={[
-                  styles.cellLabel,
-                  TABULAR_NUMS,
-                  { fontSize: scaledFont(10, fontScale) },
-                ]}
-              >
-                {dayNum}
-              </Text>
-            </View>
-          );
-        })}
+      <View style={styles.weeksWrap}>
+        {rows.map((week, rowIdx) => (
+          <View
+            key={rowIdx}
+            testID={`pulse-row-${rowIdx}`}
+            style={styles.gridRow}
+          >
+            {week.map((day) => {
+              const dayNum = day.date.slice(8);
+              return (
+                <View key={day.date} style={styles.cellWrap}>
+                  <View
+                    testID={`pulse-cell-${day.date}`}
+                    style={[
+                      styles.cellBar,
+                      { backgroundColor: PULSE_RAMP[day.level] },
+                    ]}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.cellLabel,
+                      TABULAR_NUMS,
+                      { fontSize: scaledFont(11, fontScale) },
+                    ]}
+                  >
+                    {dayNum}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        ))}
       </View>
 
       <View style={styles.legendRow}>
@@ -101,7 +115,6 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: FONTS.headingBold,
-    fontWeight: '700',
     color: COLORS.pineDeep,
   },
   ratioPill: {
@@ -113,14 +126,16 @@ const styles = StyleSheet.create({
   },
   ratioText: {
     fontFamily: FONTS.headingSemiBold,
-    fontWeight: '600',
     color: COLORS.stateNormalText,
+  },
+  weeksWrap: {
+    gap: SPACING.sm,
   },
   gridRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    gap: 4,
+    gap: 6,
   },
   cellWrap: {
     flex: 1,
@@ -129,8 +144,8 @@ const styles = StyleSheet.create({
   },
   cellBar: {
     width: '100%',
-    height: 36,
-    borderRadius: 6,
+    height: 30,
+    borderRadius: 8,
   },
   cellLabel: {
     fontFamily: FONTS.bodyMedium,

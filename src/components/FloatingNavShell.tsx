@@ -181,7 +181,6 @@ const styles = StyleSheet.create({
   tabLabel: {
     fontFamily: FONTS.headingSemiBold,
     fontSize: 11,
-    fontWeight: '600',
     color: COLORS.inkSecondary,
   },
   tabLabelActive: {
@@ -207,7 +206,6 @@ const styles = StyleSheet.create({
   brandTitle: {
     fontFamily: FONTS.headingBold,
     fontSize: 20,
-    fontWeight: '700',
     color: COLORS.pineDeep,
     paddingHorizontal: SPACING.sm,
   },
@@ -224,7 +222,6 @@ const styles = StyleSheet.create({
   railCtaText: {
     fontFamily: FONTS.headingBold,
     fontSize: 14,
-    fontWeight: '700',
     color: COLORS.inkOnDark,
   },
   railList: {
@@ -245,7 +242,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.headingSemiBold,
     fontSize: 14,
     color: COLORS.inkSecondary,
-    fontWeight: '600',
   },
   railLabelActive: {
     color: COLORS.pineDeep,

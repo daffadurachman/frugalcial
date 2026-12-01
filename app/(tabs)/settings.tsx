@@ -324,9 +324,13 @@ export default function SettingsScreen() {
 
   return (
     <ScrollView
+      testID="settings-scroll"
       contentContainerStyle={[
         styles.container,
-        { paddingTop: Math.max(SPACING.lg, insets.top + SPACING.sm) },
+        {
+          paddingTop: Math.max(SPACING.lg, insets.top + SPACING.sm),
+          paddingBottom: Math.max(112, 96 + insets.bottom),
+        },
       ]}
     >
       <View style={styles.column}>
@@ -703,7 +707,6 @@ const styles = StyleSheet.create({
   },
   screenTitle: {
     fontFamily: FONTS.headingBold,
-    fontWeight: '700',
     color: COLORS.pineDeep,
     letterSpacing: -0.3,
   },
@@ -717,7 +720,6 @@ const styles = StyleSheet.create({
   },
   cardTitle: {
     fontFamily: FONTS.headingBold,
-    fontWeight: '700',
     color: COLORS.pineDeep,
   },
   input: {
@@ -756,7 +758,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.pineDeep,
     fontSize: 13,
-    fontWeight: '600',
     textAlign: 'center',
   },
   pillTextActive: {
@@ -786,7 +787,6 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     fontFamily: FONTS.headingBold,
     color: COLORS.inkOnDark,
-    fontWeight: '700',
     fontSize: 13,
   },
   secondaryBtn: {
@@ -802,7 +802,6 @@ const styles = StyleSheet.create({
   secondaryBtnText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.pineDeep,
-    fontWeight: '600',
     fontSize: 13,
   },
   muted: {
@@ -824,7 +823,6 @@ const styles = StyleSheet.create({
   linkText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.stateNormalText,
-    fontWeight: '600',
   },
   statusBox: {
     backgroundColor: COLORS.matchaSoft,

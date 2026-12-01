@@ -47,8 +47,10 @@ export function ConfirmationCard({
   const [draftType, setDraftType] = useState<TransactionType>(transaction.type);
   const [editError, setEditError] = useState<string | null>(null);
 
-  const stackActions = viewportWidth < 380 && effectiveFontScale >= 1.35;
   const isCrossDay = transaction.budgetDate !== todayDate;
+  const stackActions =
+    (viewportWidth < 380 && effectiveFontScale >= 1.35) ||
+    (isCrossDay && viewportWidth < 420);
   const snippet = transaction.rawPayload ?? transaction.note ?? '';
 
   function handleSaveEdit() {
@@ -350,12 +352,10 @@ const styles = StyleSheet.create({
   },
   pendingPillText: {
     fontFamily: FONTS.headingSemiBold,
-    fontWeight: '600',
     color: COLORS.stateNormalText,
   },
   appLabel: {
     fontFamily: FONTS.headingSemiBold,
-    fontWeight: '600',
     color: COLORS.inkPrimary,
     flexShrink: 1,
   },
@@ -368,7 +368,6 @@ const styles = StyleSheet.create({
   dateBadgeText: {
     fontFamily: FONTS.bodyMedium,
     color: COLORS.inkSecondary,
-    fontWeight: '500',
   },
   overflowBtn: {
     minWidth: MIN_TOUCH_TARGET,
@@ -380,7 +379,6 @@ const styles = StyleSheet.create({
   },
   amountText: {
     fontFamily: FONTS.bodyBold,
-    fontWeight: '700',
     color: COLORS.inkPrimary,
   },
   snippet: {
@@ -403,12 +401,10 @@ const styles = StyleSheet.create({
   },
   menuItemText: {
     fontFamily: FONTS.bodyMedium,
-    fontWeight: '500',
     color: COLORS.inkPrimary,
   },
   menuMuteText: {
     fontFamily: FONTS.bodyMedium,
-    fontWeight: '500',
     color: COLORS.stateDepletedText,
   },
   actionsRow: {
@@ -425,11 +421,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
   },
   confirmText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.inkOnDark,
-    fontWeight: '600',
+    textAlign: 'center',
   },
   ignoreBtn: {
     minHeight: Math.max(48, MIN_TOUCH_TARGET),
@@ -440,11 +437,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
   },
   ignoreText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.inkPrimary,
-    fontWeight: '600',
+    textAlign: 'center',
   },
   editPanel: {
     gap: SPACING.sm,
@@ -486,7 +484,6 @@ const styles = StyleSheet.create({
   typeBtnText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.inkSecondary,
-    fontWeight: '600',
     fontSize: 13,
   },
   typeBtnExpenseTextActive: {

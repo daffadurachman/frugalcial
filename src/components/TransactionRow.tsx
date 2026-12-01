@@ -193,7 +193,6 @@ const styles = StyleSheet.create({
   },
   titleText: {
     fontFamily: FONTS.headingSemiBold,
-    fontWeight: '600',
     color: COLORS.inkPrimary,
     flexShrink: 1,
   },
@@ -216,7 +215,6 @@ const styles = StyleSheet.create({
   },
   sourcePillText: {
     fontFamily: FONTS.headingSemiBold,
-    fontWeight: '600',
     color: COLORS.inkSecondary,
   },
   sourcePillAutoText: {
@@ -229,7 +227,6 @@ const styles = StyleSheet.create({
   },
   amountText: {
     fontFamily: FONTS.bodySemiBold,
-    fontWeight: '600',
     color: COLORS.inkPrimary,
   },
   incomeText: {

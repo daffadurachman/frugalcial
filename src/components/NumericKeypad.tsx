@@ -20,6 +20,37 @@ export type KeypadKey =
   | 'backspace'
   | 'clear';
 
+export interface KeypadKeyEventLike {
+  readonly key: string;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly altKey: boolean;
+  readonly targetTagName?: string | null;
+  readonly targetIsContentEditable?: boolean;
+}
+
+const INTERACTIVE_TAGS = new Set(['INPUT', 'TEXTAREA', 'BUTTON', 'A', 'SELECT']);
+
+/** Guards Web physical keyboard shortcuts against browser modifiers and focused controls. */
+export function shouldHandleKeypadKeyEvent(event: KeypadKeyEventLike): boolean {
+  if (event.ctrlKey || event.metaKey || event.altKey) {
+    return false;
+  }
+  if (event.targetIsContentEditable) {
+    return false;
+  }
+  const tag = event.targetTagName?.toUpperCase() ?? '';
+  if (INTERACTIVE_TAGS.has(tag)) {
+    return false;
+  }
+  return (
+    (event.key >= '0' && event.key <= '9') ||
+    event.key === 'Backspace' ||
+    event.key === 'Escape' ||
+    event.key === 'Enter'
+  );
+}
+
 /** Pure keypad reducer preventing leading zeros and MAX_IDR_AMOUNT overflow. */
 export function applyKeypadDigit(currentDigits: string, key: KeypadKey): string {
   const cleaned = currentDigits.replace(/\D/g, '').replace(/^0+/, '');
@@ -149,12 +180,10 @@ const styles = StyleSheet.create({
   keyText: {
     fontFamily: FONTS.bodySemiBold,
     fontSize: 20,
-    fontWeight: '600',
     color: COLORS.pineDeep,
   },
   tripleZeroText: {
     fontSize: 16,
     fontFamily: FONTS.headingBold,
-    fontWeight: '700',
   },
 });

@@ -90,9 +90,13 @@ function formatIndonesianHeaderDate(localDate: string): string {
 
 export interface HomeScreenProps {
   readonly androidBridgeOverride?: AndroidBridge;
+  readonly nowOverride?: Date;
 }
 
-export default function HomeScreen({ androidBridgeOverride }: HomeScreenProps) {
+export default function HomeScreen({
+  androidBridgeOverride,
+  nowOverride,
+}: HomeScreenProps) {
   const router = useRouter();
   const { width, fontScale: osFontScale } = useWindowDimensions();
   const insets = useContext(SafeAreaInsetsContext) ?? {
@@ -106,6 +110,7 @@ export default function HomeScreen({ androidBridgeOverride }: HomeScreenProps) {
     initError,
     snapshot,
     settings,
+    insights,
     habitSummary,
     savingsBalance,
     pendingCaptures,
@@ -210,6 +215,16 @@ export default function HomeScreen({ androidBridgeOverride }: HomeScreenProps) {
     Boolean(habitSummary?.recentSavedRollover) &&
     snapshot.rolloverResolution.kind !== 'awaiting_ask';
 
+  const now = nowOverride ?? new Date();
+  const peakHour = insights?.peakHour?.hour ?? null;
+  const inPrePeakWindow =
+    settings.peak_reminder_enabled &&
+    peakHour !== null &&
+    ((now.getHours() === (peakHour + 23) % 24 && now.getMinutes() >= 30) ||
+      now.getHours() === peakHour);
+  const peakHourFormatted =
+    peakHour !== null ? `${String(peakHour).padStart(2, '0')}:00` : '';
+
   const heroAndAlertsBlock = (
     <View style={[styles.stackColumn, { gap: cardGap }]}>
       {habitSummary ? (
@@ -219,6 +234,25 @@ export default function HomeScreen({ androidBridgeOverride }: HomeScreenProps) {
           trackedDaysLast7={habitSummary.trackedDaysLast7}
           fontScale={effectiveScale}
         />
+      ) : null}
+
+      {inPrePeakWindow ? (
+        <View style={styles.celebrationBanner}>
+          <View style={styles.celebrationIcon}>
+            <Bell size={16} strokeWidth={2} color={COLORS.stateNormalText} />
+          </View>
+          <View style={styles.celebrationBody}>
+            <Text
+              style={[
+                styles.celebrationText,
+                TABULAR_NUMS,
+                { fontSize: scaledFont(13, effectiveScale) },
+              ]}
+            >
+              {`Sebentar lagi jam rawan boros (${peakHourFormatted}). Sisa kuota hari ini masih ${settings.privacy_mask_enabled ? 'Rp ••••••' : formatIdr(snapshot.remaining)}.`}
+            </Text>
+          </View>
+        </View>
       ) : null}
 
       {showRolloverCelebration && habitSummary?.recentSavedRollover ? (
@@ -234,11 +268,15 @@ export default function HomeScreen({ androidBridgeOverride }: HomeScreenProps) {
                 { fontSize: scaledFont(13, effectiveScale) },
               ]}
             >
-              {`Kemarin hemat ${formatIdr(habitSummary.recentSavedRollover.amount)} — masuk Safe Savings! Total: ${formatIdr(savingsBalance)}`}
+              {settings.privacy_mask_enabled
+                ? 'Kemarin hemat •••• — masuk Safe Savings!'
+                : `Kemarin hemat ${formatIdr(habitSummary.recentSavedRollover.amount)} — masuk Safe Savings! Total: ${formatIdr(savingsBalance)}`}
             </Text>
           </View>
           <Pressable
+            testID="dismiss-celebration-btn"
             onPress={() => setCelebrationDismissed(true)}
+            hitSlop={6}
             style={styles.dismissBtn}
             accessibilityRole="button"
             accessibilityLabel="Tutup pesan tabungan"
@@ -390,7 +428,7 @@ export default function HomeScreen({ androidBridgeOverride }: HomeScreenProps) {
       {lastAlert === 'low_20' ? (
         <View style={styles.cautionBanner}>
           <Text style={styles.cautionBannerText}>
-            {`Kuota menipis (<= 20%): sisa ${formatIdr(snapshot.remaining)} untuk hari ini.`}
+            {`Kuota menipis (<= 20%): sisa ${settings.privacy_mask_enabled ? 'Rp ••••••' : formatIdr(snapshot.remaining)} untuk hari ini.`}
           </Text>
         </View>
       ) : null}
@@ -581,7 +619,10 @@ export default function HomeScreen({ androidBridgeOverride }: HomeScreenProps) {
         testID="home-scroll"
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingTop: Math.max(SPACING.lg, insets.top + SPACING.sm) },
+          {
+            paddingTop: Math.max(SPACING.lg, insets.top + SPACING.sm),
+            paddingBottom: Math.max(112, 96 + insets.bottom),
+          },
         ]}
       >
         <View style={[styles.column, isWide && styles.columnWide, { gap: cardGap }]}>
@@ -659,7 +700,18 @@ export default function HomeScreen({ androidBridgeOverride }: HomeScreenProps) {
       </ScrollView>
 
       {undoBanner ? (
-        <View style={styles.undoBar}>
+        <View
+          testID="undo-snackbar"
+          style={[
+            styles.undoBar,
+            isWide && styles.undoBarWide,
+            {
+              bottom: isWide
+                ? SPACING.xl
+                : Math.max(92, insets.bottom + 80),
+            },
+          ]}
+        >
           <Text numberOfLines={1} style={styles.undoLabel}>
             {undoBanner.label}
           </Text>
@@ -726,13 +778,11 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: FONTS.headingBold,
-    fontWeight: '700',
     color: COLORS.pineDeep,
     letterSpacing: -0.3,
   },
   dateSub: {
     fontFamily: FONTS.bodyMedium,
-    fontWeight: '500',
     color: COLORS.inkSecondary,
   },
   headerActions: {
@@ -783,13 +833,12 @@ const styles = StyleSheet.create({
   },
   celebrationText: {
     fontFamily: FONTS.bodyMedium,
-    fontWeight: '500',
     color: COLORS.stateNormalText,
     lineHeight: 19,
   },
   dismissBtn: {
-    minWidth: 36,
-    minHeight: 36,
+    minWidth: MIN_TOUCH_TARGET,
+    minHeight: MIN_TOUCH_TARGET,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -803,7 +852,6 @@ const styles = StyleSheet.create({
   cautionBannerText: {
     fontFamily: FONTS.bodyMedium,
     color: COLORS.stateCriticalText,
-    fontWeight: '500',
     fontSize: 13,
   },
   depletedBanner: {
@@ -816,7 +864,6 @@ const styles = StyleSheet.create({
   depletedBannerText: {
     fontFamily: FONTS.bodyMedium,
     color: COLORS.stateDepletedText,
-    fontWeight: '500',
     fontSize: 13,
   },
   infoBanner: {
@@ -842,7 +889,6 @@ const styles = StyleSheet.create({
   askText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.pineDeep,
-    fontWeight: '600',
   },
   askButtons: {
     flexDirection: 'row',
@@ -860,7 +906,6 @@ const styles = StyleSheet.create({
   askPrimaryText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.inkOnDark,
-    fontWeight: '600',
     fontSize: 13,
   },
   askSecondaryBtn: {
@@ -876,7 +921,6 @@ const styles = StyleSheet.create({
   askSecondaryText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.pineDeep,
-    fontWeight: '600',
     fontSize: 13,
   },
   setupCard: {
@@ -893,7 +937,6 @@ const styles = StyleSheet.create({
   },
   setupTitle: {
     fontFamily: FONTS.headingBold,
-    fontWeight: '700',
     color: COLORS.pineDeep,
     fontSize: 14,
   },
@@ -920,7 +963,6 @@ const styles = StyleSheet.create({
   },
   sectionHeading: {
     fontFamily: FONTS.headingBold,
-    fontWeight: '700',
     color: COLORS.pineDeep,
   },
   countText: {
@@ -940,7 +982,6 @@ const styles = StyleSheet.create({
   expanderText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.pineDeep,
-    fontWeight: '600',
     fontSize: 13,
   },
   emptyCard: {
@@ -963,7 +1004,6 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontFamily: FONTS.headingBold,
-    fontWeight: '700',
     color: COLORS.pineDeep,
     textAlign: 'center',
   },
@@ -985,7 +1025,6 @@ const styles = StyleSheet.create({
   emptyPrimaryText: {
     fontFamily: FONTS.headingBold,
     color: COLORS.inkOnDark,
-    fontWeight: '700',
     fontSize: 14,
   },
   emptyPresetsRow: {
@@ -1007,7 +1046,6 @@ const styles = StyleSheet.create({
   },
   emptyPresetText: {
     fontFamily: FONTS.bodyMedium,
-    fontWeight: '500',
     color: COLORS.pineDeep,
     fontSize: 12,
   },
@@ -1042,6 +1080,12 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     ...ELEVATION.floating,
   },
+  undoBarWide: {
+    left: '50%',
+    right: undefined,
+    width: 520,
+    marginLeft: -260,
+  },
   undoLabel: {
     flex: 1,
     fontFamily: FONTS.bodyMedium,
@@ -1056,7 +1100,6 @@ const styles = StyleSheet.create({
   undoBtnText: {
     fontFamily: FONTS.headingBold,
     color: COLORS.matchaBright,
-    fontWeight: '700',
     fontSize: 13,
   },
 });

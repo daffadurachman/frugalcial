@@ -108,7 +108,7 @@ export function SpendingPeakChart({
         })}
       </View>
 
-      {onTogglePeakReminder ? (
+      {peakBar && onTogglePeakReminder ? (
         <View style={styles.reminderStrip}>
           <View style={styles.reminderLeft}>
             <BellRing size={16} strokeWidth={2} color={COLORS.stateNormalText} />
@@ -150,7 +150,6 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: FONTS.headingBold,
-    fontWeight: '700',
     color: COLORS.pineDeep,
   },
   peakPill: {
@@ -163,7 +162,6 @@ const styles = StyleSheet.create({
   peakSummary: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.stateNormalText,
-    fontWeight: '600',
   },
   emptyText: {
     fontFamily: FONTS.bodyRegular,
@@ -182,12 +180,10 @@ const styles = StyleSheet.create({
     width: 56,
     fontFamily: FONTS.bodyMedium,
     color: COLORS.inkSecondary,
-    fontWeight: '500',
   },
   barLabelPeak: {
     fontFamily: FONTS.headingBold,
     color: COLORS.pineDeep,
-    fontWeight: '700',
   },
   barTrack: {
     flex: 1,
@@ -209,7 +205,6 @@ const styles = StyleSheet.create({
   barValuePeak: {
     fontFamily: FONTS.bodyBold,
     color: COLORS.pineDeep,
-    fontWeight: '700',
   },
   reminderStrip: {
     marginTop: SPACING.xs,
@@ -232,7 +227,6 @@ const styles = StyleSheet.create({
   reminderText: {
     flex: 1,
     fontFamily: FONTS.bodyMedium,
-    fontWeight: '500',
     color: COLORS.stateNormalText,
   },
 });

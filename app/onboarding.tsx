@@ -235,7 +235,6 @@ const styles = StyleSheet.create({
   brandName: {
     fontFamily: FONTS.headingBold,
     fontSize: 22,
-    fontWeight: '700',
     color: COLORS.pineDeep,
     letterSpacing: -0.3,
   },
@@ -252,7 +251,6 @@ const styles = StyleSheet.create({
   heading: {
     fontFamily: FONTS.headingBold,
     fontSize: 22,
-    fontWeight: '700',
     color: COLORS.pineDeep,
     letterSpacing: -0.3,
   },
@@ -283,7 +281,6 @@ const styles = StyleSheet.create({
   presetText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.inkPrimary,
-    fontWeight: '600',
     fontSize: 13,
   },
   presetTextActive: {
@@ -304,7 +301,6 @@ const styles = StyleSheet.create({
   inputPrefix: {
     fontFamily: FONTS.bodySemiBold,
     fontSize: 16,
-    fontWeight: '600',
     color: COLORS.inkSecondary,
   },
   input: {
@@ -312,7 +308,6 @@ const styles = StyleSheet.create({
     minHeight: 48,
     fontFamily: FONTS.bodyBold,
     fontSize: 20,
-    fontWeight: '700',
     color: COLORS.pineDeep,
   },
   preview: {
@@ -328,7 +323,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.stateNormalText,
     fontSize: 13,
-    fontWeight: '600',
   },
   helperBox: {
     gap: SPACING.sm,
@@ -357,7 +351,6 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     fontFamily: FONTS.headingBold,
     color: COLORS.inkOnDark,
-    fontWeight: '700',
     fontSize: 15,
   },
 });

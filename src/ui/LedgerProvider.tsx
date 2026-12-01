@@ -121,6 +121,7 @@ export interface LedgerProviderProps {
 
 export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
   const [ledger, setLedger] = useState<BudgetLedger | null>(null);
+  const ledgerRef = useRef<BudgetLedger | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<QuotaSnapshot | null>(null);
@@ -174,6 +175,7 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
         });
         if (cancelled) return;
         const activeLedger = createBudgetLedger(executor);
+        ledgerRef.current = activeLedger;
         setLedger(activeLedger);
         await hydrateFromLedger(activeLedger);
         if (!cancelled) {
@@ -233,6 +235,11 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
     await hydrateFromLedger(ledger);
   }, [hydrateFromLedger, ledger]);
 
+  const getTransactionById = useCallback(async (id: TransactionId) => {
+    if (!ledgerRef.current) return null;
+    return ledgerRef.current.getTransactionById(id);
+  }, []);
+
   const value = useMemo<LedgerContextValue>(
     () => ({
       isReady,
@@ -262,10 +269,7 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
         setLastAlert(res.triggeredAlert);
         await hydrateFromLedger(ledger);
       },
-      async getTransactionById(id: TransactionId) {
-        if (!ledger) return null;
-        return ledger.getTransactionById(id);
-      },
+      getTransactionById,
       async updateTransaction(id: TransactionId, patch: UpdateTxPatch) {
         if (!ledger) return { pastDayWarning: false };
         const res = await ledger.updateTransaction(id, patch);
@@ -400,6 +404,7 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
       },
     }),
     [
+      getTransactionById,
       hydrateFromLedger,
       habitSummary,
       initError,

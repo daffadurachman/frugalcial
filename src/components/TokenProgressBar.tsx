@@ -191,7 +191,9 @@ export function TokenProgressBar({
                 { fontSize: scaledFont(13, fontScale) },
               ]}
             >
-              {`${snapshot.usedPercent}% terpakai — Overbudget ${formatIdr(snapshot.overspentAmount)}`}
+              {privacyMasked
+                ? `${snapshot.usedPercent}% terpakai — Overbudget ••••`
+                : `${snapshot.usedPercent}% terpakai — Overbudget ${formatIdr(snapshot.overspentAmount)}`}
             </Text>
           ) : (
             <Text
@@ -287,16 +289,13 @@ const styles = StyleSheet.create({
   },
   statusBadgeText: {
     fontFamily: FONTS.headingSemiBold,
-    fontWeight: '600',
   },
   peekingPercent: {
     fontFamily: FONTS.bodyBold,
-    fontWeight: '700',
     color: COLORS.pineDeep,
   },
   savingsMini: {
     fontFamily: FONTS.bodyMedium,
-    fontWeight: '500',
     color: COLORS.pineDeep,
     flexShrink: 1,
     textAlign: 'right',
@@ -330,7 +329,6 @@ const styles = StyleSheet.create({
   },
   captionLabel: {
     fontFamily: FONTS.headingSemiBold,
-    fontWeight: '600',
     color: COLORS.inkOnDarkMuted,
   },
   privacyBtn: {
@@ -348,12 +346,10 @@ const styles = StyleSheet.create({
   },
   heroPrefix: {
     fontFamily: FONTS.bodyMedium,
-    fontWeight: '500',
     color: COLORS.inkOnDarkMuted,
   },
   heroAmount: {
     fontFamily: FONTS.bodyBold,
-    fontWeight: '700',
     color: COLORS.inkOnDark,
     letterSpacing: -0.7,
   },
@@ -375,7 +371,6 @@ const styles = StyleSheet.create({
   overspentText: {
     fontFamily: FONTS.bodySemiBold,
     color: COLORS.stateDepletedBg,
-    fontWeight: '600',
   },
   actionsRow: {
     flexDirection: 'row',
@@ -394,7 +389,6 @@ const styles = StyleSheet.create({
   },
   incomeBtnText: {
     fontFamily: FONTS.headingSemiBold,
-    fontWeight: '600',
     color: COLORS.inkOnDark,
   },
   expenseBtn: {
@@ -410,7 +404,6 @@ const styles = StyleSheet.create({
   },
   expenseBtnText: {
     fontFamily: FONTS.headingSemiBold,
-    fontWeight: '600',
     color: COLORS.pineDeep,
   },
 });

@@ -15,6 +15,7 @@ import { Pencil, Trash2, X } from 'lucide-react-native';
 import {
   applyKeypadDigit,
   NumericKeypad,
+  shouldHandleKeypadKeyEvent,
   type KeypadKey,
 } from '../src/components/NumericKeypad';
 import { QuickAmountInput } from '../src/components/QuickAmountInput';
@@ -97,16 +98,17 @@ export default function AddTransactionScreen({
   const [noteFocused, setNoteFocused] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pastDayNotice, setPastDayNotice] = useState(false);
+  const [pastDayDeleted, setPastDayDeleted] = useState(false);
   const [saving, setSaving] = useState(false);
   const loadedIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isReady || !targetId) return;
     if (loadedIdRef.current === targetId) return;
-    loadedIdRef.current = targetId;
     let cancelled = false;
     void getTransactionById(asTransactionId(targetId)).then((match) => {
       if (cancelled || !match) return;
+      loadedIdRef.current = targetId;
       setAmountDigits(String(match.amount));
       setTxType(match.type);
       setCategory(match.category);
@@ -177,7 +179,20 @@ export default function AddTransactionScreen({
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (noteFocused) return;
+      if (noteFocused || pastDayDeleted) return;
+      const target = e.target as { tagName?: string; isContentEditable?: boolean } | null;
+      if (
+        !shouldHandleKeypadKeyEvent({
+          key: e.key,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          altKey: e.altKey,
+          targetTagName: target?.tagName,
+          targetIsContentEditable: Boolean(target?.isContentEditable),
+        })
+      ) {
+        return;
+      }
       if (e.key >= '0' && e.key <= '9') {
         e.preventDefault();
         handleKeypadPress(e.key as KeypadKey);
@@ -194,16 +209,24 @@ export default function AddTransactionScreen({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleKeypadPress, handleSave, noteFocused, parsedNum, saving]);
+  }, [
+    handleKeypadPress,
+    handleSave,
+    noteFocused,
+    parsedNum,
+    pastDayDeleted,
+    saving,
+  ]);
 
   async function handleDelete() {
-    if (!targetId) return;
+    if (!targetId || saving || pastDayDeleted) return;
     try {
       setErrorMsg(null);
       setSaving(true);
       const res = await deleteTransaction(asTransactionId(targetId));
       if (res.pastDayWarning) {
         setPastDayNotice(true);
+        setPastDayDeleted(true);
         return;
       }
       if (onSaved) {
@@ -247,10 +270,11 @@ export default function AddTransactionScreen({
     >
       <View style={[styles.sheet, isWide && styles.sheetWide]}>
         <View style={styles.topBar}>
-          {targetId ? (
+          {targetId && !pastDayDeleted ? (
             <Pressable
               onPress={() => void handleDelete()}
-              style={styles.deleteIconBtn}
+              disabled={saving}
+              style={[styles.deleteIconBtn, saving && styles.saveBtnDisabled]}
               accessibilityRole="button"
               accessibilityLabel="Hapus transaksi"
             >
@@ -262,6 +286,8 @@ export default function AddTransactionScreen({
 
           <View style={styles.segmentTrack} accessibilityRole="tablist">
             <Pressable
+              testID="segment-expense"
+              disabled={pastDayDeleted}
               onPress={() => setTxType('expense')}
               style={[
                 styles.segmentBtn,
@@ -280,6 +306,8 @@ export default function AddTransactionScreen({
               </Text>
             </Pressable>
             <Pressable
+              testID="segment-income"
+              disabled={pastDayDeleted}
               onPress={() => setTxType('income')}
               style={[
                 styles.segmentBtn,
@@ -309,10 +337,17 @@ export default function AddTransactionScreen({
           </Pressable>
         </View>
 
-        <View style={styles.middleBody}>
+        <ScrollView
+          testID="add-tx-scroll"
+          style={styles.middleScroll}
+          contentContainerStyle={styles.middleBody}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           <QuickAmountInput
             value={amountDigits}
             onChangeValue={(v) => {
+              if (pastDayDeleted) return;
               setAmountDigits(v);
               setErrorMsg(null);
             }}
@@ -331,6 +366,7 @@ export default function AddTransactionScreen({
               return (
                 <Pressable
                   key={cat.id}
+                  disabled={pastDayDeleted}
                   onPress={() => setCategory(cat.id)}
                   style={[styles.catChip, active && styles.catChipActive]}
                   accessibilityRole="button"
@@ -359,6 +395,7 @@ export default function AddTransactionScreen({
             <Pencil size={15} strokeWidth={1.9} color={COLORS.inkSecondary} />
             <TextInput
               value={note}
+              editable={!pastDayDeleted}
               onChangeText={setNote}
               onFocus={() => setNoteFocused(true)}
               onBlur={() => setNoteFocused(false)}
@@ -373,31 +410,42 @@ export default function AddTransactionScreen({
           {pastDayNotice ? (
             <View style={styles.noticeBox}>
               <Text style={styles.noticeText}>
-                Data riwayat diperbarui. Safe Savings dan rollover hari sebelumnya
-                tidak diubah otomatis (atur manual di Analitik).
+                {pastDayDeleted
+                  ? 'Transaksi riwayat dihapus. Safe Savings dan rollover hari sebelumnya tidak diubah otomatis (atur manual di Analitik).'
+                  : 'Data riwayat diperbarui. Safe Savings dan rollover hari sebelumnya tidak diubah otomatis (atur manual di Analitik).'}
               </Text>
             </View>
           ) : null}
 
           {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
-        </View>
+        </ScrollView>
 
         <View style={styles.stickyFooter}>
-          {!noteFocused ? (
+          {!noteFocused && !pastDayDeleted ? (
             <NumericKeypad onKeyPress={handleKeypadPress} />
           ) : null}
 
-          <Pressable
-            onPress={() => void handleSave()}
-            disabled={saving || parsedNum <= 0}
-            style={[
-              styles.saveBtn,
-              (saving || parsedNum <= 0) && styles.saveBtnDisabled,
-            ]}
-            accessibilityRole="button"
-          >
-            <Text style={styles.saveBtnText}>{ctaLabel}</Text>
-          </Pressable>
+          {pastDayDeleted ? (
+            <Pressable
+              onPress={() => (onSaved ? onSaved() : router.back())}
+              style={styles.saveBtn}
+              accessibilityRole="button"
+            >
+              <Text style={styles.saveBtnText}>Tutup</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => void handleSave()}
+              disabled={saving || parsedNum <= 0}
+              style={[
+                styles.saveBtn,
+                (saving || parsedNum <= 0) && styles.saveBtnDisabled,
+              ]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.saveBtnText}>{ctaLabel}</Text>
+            </Pressable>
+          )}
         </View>
       </View>
     </View>
@@ -430,6 +478,7 @@ const styles = StyleSheet.create({
   sheetWide: {
     flex: 0,
     maxWidth: 440,
+    maxHeight: '92%',
     backgroundColor: COLORS.sageCanvas,
     borderRadius: RADIUS.xl,
     borderWidth: 1,
@@ -475,7 +524,7 @@ const styles = StyleSheet.create({
   },
   segmentBtn: {
     flex: 1,
-    minHeight: 40,
+    minHeight: MIN_TOUCH_TARGET,
     borderRadius: RADIUS.pill,
     alignItems: 'center',
     justifyContent: 'center',
@@ -494,7 +543,6 @@ const styles = StyleSheet.create({
   segmentText: {
     fontFamily: FONTS.headingSemiBold,
     fontSize: 13,
-    fontWeight: '600',
     color: COLORS.inkSecondary,
   },
   segmentExpenseTextActive: {
@@ -503,9 +551,14 @@ const styles = StyleSheet.create({
   segmentIncomeTextActive: {
     color: COLORS.stateNormalText,
   },
+  middleScroll: {
+    flex: 1,
+    width: '100%',
+  },
   middleBody: {
     gap: SPACING.md,
     alignItems: 'center',
+    paddingBottom: SPACING.sm,
   },
   categoryScroll: {
     flexDirection: 'row',
@@ -532,7 +585,6 @@ const styles = StyleSheet.create({
   catText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.pineDeep,
-    fontWeight: '600',
   },
   catTextActive: {
     color: COLORS.inkOnDark,
@@ -594,7 +646,6 @@ const styles = StyleSheet.create({
   saveBtnText: {
     fontFamily: FONTS.headingBold,
     color: COLORS.inkOnDark,
-    fontWeight: '700',
     fontSize: 15,
   },
 });

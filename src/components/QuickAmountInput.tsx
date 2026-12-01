@@ -196,12 +196,10 @@ const styles = StyleSheet.create({
   },
   heroPrefix: {
     fontFamily: FONTS.bodyMedium,
-    fontWeight: '500',
     color: COLORS.inkSecondary,
   },
   heroValue: {
     fontFamily: FONTS.bodyBold,
-    fontWeight: '700',
     color: COLORS.pineDeep,
     letterSpacing: -0.9,
   },
@@ -216,7 +214,6 @@ const styles = StyleSheet.create({
   },
   impactText: {
     fontFamily: FONTS.headingSemiBold,
-    fontWeight: '600',
   },
   impactSpacer: {
     height: 26,
@@ -241,7 +238,6 @@ const styles = StyleSheet.create({
   },
   resetChipText: {
     fontFamily: FONTS.headingSemiBold,
-    fontWeight: '600',
     color: COLORS.pineDeep,
   },
   chip: {
@@ -258,6 +254,5 @@ const styles = StyleSheet.create({
   chipText: {
     fontFamily: FONTS.bodySemiBold,
     color: COLORS.pineDeep,
-    fontWeight: '600',
   },
 });

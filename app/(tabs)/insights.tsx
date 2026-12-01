@@ -169,9 +169,13 @@ export default function InsightsScreen() {
 
   return (
     <ScrollView
+      testID="insights-scroll"
       contentContainerStyle={[
         styles.container,
-        { paddingTop: Math.max(SPACING.lg, insets.top + SPACING.sm) },
+        {
+          paddingTop: Math.max(SPACING.lg, insets.top + SPACING.sm),
+          paddingBottom: Math.max(112, 96 + insets.bottom),
+        },
       ]}
     >
       <View style={styles.column}>
@@ -222,7 +226,9 @@ export default function InsightsScreen() {
               { fontSize: scaledFont(28, effectiveScale) },
             ]}
           >
-            {formatIdr(savingsBalance)}
+            {settings.privacy_mask_enabled
+              ? 'Rp ••••••'
+              : formatIdr(savingsBalance)}
           </Text>
           <View style={styles.savingsActions}>
             <Pressable
@@ -393,7 +399,6 @@ const styles = StyleSheet.create({
   },
   screenTitle: {
     fontFamily: FONTS.headingBold,
-    fontWeight: '700',
     color: COLORS.pineDeep,
     letterSpacing: -0.3,
   },
@@ -418,7 +423,6 @@ const styles = StyleSheet.create({
   modeChipText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.inkSecondary,
-    fontWeight: '600',
     fontSize: 13,
   },
   modeChipTextActive: {
@@ -439,7 +443,6 @@ const styles = StyleSheet.create({
   savingsLabel: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.inkOnDarkMuted,
-    fontWeight: '600',
   },
   savingsBadge: {
     backgroundColor: COLORS.matchaBright,
@@ -450,13 +453,11 @@ const styles = StyleSheet.create({
   savingsBadgeText: {
     fontFamily: FONTS.headingSemiBold,
     fontSize: 11,
-    fontWeight: '600',
     color: COLORS.pineDeep,
   },
   savingsAmount: {
     fontFamily: FONTS.bodyBold,
     color: COLORS.inkOnDark,
-    fontWeight: '700',
     letterSpacing: -0.5,
   },
   savingsActions: {
@@ -475,7 +476,6 @@ const styles = StyleSheet.create({
   darkPillBtnText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.inkOnDark,
-    fontWeight: '600',
     fontSize: 13,
   },
   lightPillBtn: {
@@ -489,7 +489,6 @@ const styles = StyleSheet.create({
   lightPillBtnText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.pineDeep,
-    fontWeight: '600',
     fontSize: 13,
   },
   customRow: {
@@ -514,7 +513,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bodyMedium,
     color: COLORS.stateDepletedBg,
     fontSize: 12,
-    fontWeight: '500',
   },
   paginationRow: {
     flexDirection: 'row',
@@ -562,7 +560,6 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontFamily: FONTS.headingBold,
-    fontWeight: '700',
     fontSize: 16,
     color: COLORS.pineDeep,
   },
@@ -574,6 +571,5 @@ const styles = StyleSheet.create({
   closeBtnText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.stateNormalText,
-    fontWeight: '600',
   },
 });
