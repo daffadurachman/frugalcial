@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "Frugalcial",
+    "slug": "frugalcial",
+    "version": "1.1.0",
+    "scheme": "frugalcial",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "updates": {
+      "enabled": false,
+      "checkAutomatically": "NEVER",
+      "fallbackToCacheTimeout": 0
+    },
+    "android": {
+      "package": "id.frugalcial.app",
+      "versionCode": 2,
+      "edgeToEdgeEnabled": true,
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+      ],
+      "blockedPermissions": [
+        "com.google.android.gms.permission.AD_ID"
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "react-native-quick-crypto"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

@@ -1,38 +1,33 @@
-frugalcial is on development
+# Frugalcial
 
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+Open-source, zero-telemetry personal finance and daily spending quota app for Indonesia (`PRD.md` v1.1).
 
-## Getting Started
+## Architecture
 
-First, run the development server:
+- **Mobile (Primary):** React Native / Expo (TypeScript, Hermes) with local-first `expo-sqlite` (WAL mode) and native Kotlin `NotificationListenerService` + notification-shade `BroadcastReceiver` (no HeadlessJS).
+- **Web / PWA (Secondary, Option A):** `expo-sqlite` Web WASM (OPFS) hosted on Cloudflare Pages (`public/_headers`) or Vercel (`vercel.json`) with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. GitHub Pages is unsupported.
+- **Privacy & Sync:** Zero telemetry, `expo-updates` disabled, `AD_ID` stripped. Optional `.frugalcial` local encrypted export (JSON v1 + PBKDF2-HMAC-SHA256 >= 210,000 iterations + AES-256-GCM) and optional client-side Google Drive `appDataFolder` sync via OAuth redirect flow.
+
+## Local Development
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm test
+npm run typecheck
+npm run export:web
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Android Development Build
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+Custom `NotificationListenerService` requires an Expo Development Build (cannot run in Expo Go):
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npx expo prebuild --platform android
+npx expo run:android
+```
 
-## Learn More
+On Android 13+ sideloaded APKs, follow the in-app 2-step guide: `App Info -> ⋮ -> Allow restricted settings -> Notification Access`.
 
-To learn more about Next.js, take a look at the following resources:
+### Fork / F-Droid Google OAuth Setup
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Android OAuth Client IDs bind to the signing certificate SHA-1. Fork or F-Droid builds must supply their own Google Cloud OAuth Client ID configured solely for `https://www.googleapis.com/auth/drive.appdata`.
