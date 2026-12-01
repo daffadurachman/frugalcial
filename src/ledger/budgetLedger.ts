@@ -1,13 +1,15 @@
 import type { SqliteExecutor } from '../db/sqlitePort';
 import {
+  addDaysLocalDate,
   parseLocalDate,
   parseLocalHour,
   toLocalDate,
   toLocalHour,
 } from '../domain/dates';
-import { parseIdrAmount } from '../domain/idr';
+import { parseIdrAmount, parseSignedIdrDelta } from '../domain/idr';
 import {
   parseAppSettingsKV,
+  SavingsEntryTypeSchema,
   serializeAppSettingsKV,
   TransactionCategorySchema,
   TransactionTypeSchema,
@@ -20,8 +22,13 @@ import {
   type IdrAmount,
   type LedgerTransaction,
   type LocalDate,
+  type LocalHour,
+  type MutedPackage,
+  type PackageName,
   type QuotaSnapshot,
   type RolloverResolution,
+  type SavingsLedgerEntry,
+  type SignedIdrDelta,
   type TransactionCategory,
   type TransactionId,
   type TransactionStatus,
@@ -36,11 +43,72 @@ export interface ManualTxInput {
   readonly note?: string | null;
 }
 
+export interface CapturedTxInput {
+  readonly amount: IdrAmount;
+  readonly type: TransactionType;
+  readonly sourceApp: string;
+  readonly sourcePackage: PackageName;
+  readonly rawPayload: string | null;
+  readonly category: TransactionCategory;
+  readonly note?: string | null;
+  readonly confirmed: boolean;
+}
+
 export interface UpdateTxPatch {
   readonly amount?: IdrAmount;
   readonly type?: TransactionType;
   readonly category?: TransactionCategory;
   readonly note?: string | null;
+}
+
+export type PendingAction =
+  | {
+      readonly kind: 'confirm';
+      readonly targetDateMode?: 'today_quota' | 'original_date';
+    }
+  | { readonly kind: 'ignore' }
+  | {
+      readonly kind: 'edit_and_confirm';
+      readonly amount: IdrAmount;
+      readonly type?: TransactionType;
+      readonly category?: TransactionCategory;
+      readonly targetDateMode?: 'today_quota' | 'original_date';
+    }
+  | {
+      readonly kind: 'undo';
+      readonly previousBudgetDate?: LocalDate;
+    };
+
+export interface DailySpendBucket {
+  readonly date: LocalDate;
+  readonly total: number;
+  readonly count: number;
+}
+
+export interface HourlySpendBucket {
+  readonly hour: LocalHour;
+  readonly total: number;
+  readonly count: number;
+}
+
+export interface InsightsSummary {
+  readonly windowDays: 7 | 30;
+  readonly totalSpent: number;
+  readonly dailyBuckets: readonly DailySpendBucket[];
+  readonly hourlyBuckets: readonly HourlySpendBucket[];
+  readonly peakDay: DailySpendBucket | null;
+  readonly peakHour: HourlySpendBucket | null;
+}
+
+export type BucketFilter =
+  | { readonly kind: 'date'; readonly date: LocalDate }
+  | { readonly kind: 'hour'; readonly hour: LocalHour; readonly windowDays: 7 | 30 };
+
+export interface PaginatedTransactions {
+  readonly items: readonly LedgerTransaction[];
+  readonly totalCount: number;
+  readonly page: number;
+  readonly pageSize: number;
 }
 
 export interface BudgetLedger {
@@ -54,6 +122,20 @@ export interface BudgetLedger {
     readonly triggeredAlert: AlertThreshold | null;
     readonly transaction: LedgerTransaction;
   }>;
+  insertCapturedNotification(
+    capture: CapturedTxInput,
+    now?: Date
+  ): Promise<{
+    readonly inserted: boolean;
+    readonly transaction: LedgerTransaction | null;
+    readonly triggeredAlert: AlertThreshold | null;
+  }>;
+  getPendingCaptures(): Promise<LedgerTransaction[]>;
+  resolvePendingCapture(
+    id: TransactionId,
+    action: PendingAction,
+    now?: Date
+  ): Promise<QuotaSnapshot>;
   updateTransaction(
     id: TransactionId,
     patch: UpdateTxPatch,
@@ -69,6 +151,25 @@ export interface BudgetLedger {
     now?: Date
   ): Promise<QuotaSnapshot>;
   getTodayTransactions(now?: Date): Promise<LedgerTransaction[]>;
+  mutePackage(packageName: PackageName, now?: Date): Promise<void>;
+  unmutePackage(packageName: PackageName): Promise<void>;
+  getMutedPackages(): Promise<MutedPackage[]>;
+  getSavingsSummary(): Promise<{
+    readonly totalBalance: number;
+    readonly entries: SavingsLedgerEntry[];
+  }>;
+  recordSavingsAdjustment(
+    entryType: 'adjustment' | 'withdrawal',
+    amount: SignedIdrDelta,
+    now?: Date
+  ): Promise<number>;
+  getInsightsSummary(days: 7 | 30, now?: Date): Promise<InsightsSummary>;
+  getTransactionsByBucket(
+    filter: BucketFilter,
+    page: number,
+    pageSize?: number,
+    now?: Date
+  ): Promise<PaginatedTransactions>;
   getSettings(): Promise<AppSettings>;
   updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
 }
@@ -705,6 +806,394 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
         await writeSettingsTx(merged);
         return readSettingsTx();
       });
+    },
+
+    async insertCapturedNotification(
+      capture: CapturedTxInput,
+      now: Date = new Date()
+    ) {
+      const validAmount = parseIdrAmount(capture.amount);
+      const validType = TransactionTypeSchema.parse(capture.type);
+      const validCategory = TransactionCategorySchema.parse(capture.category);
+      const today = toLocalDate(now);
+      const localHour = toLocalHour(now);
+      const createdAtMs = now.getTime();
+      const id = asTransactionId(generateId());
+      const trimmedNote = capture.note?.trim() ? capture.note.trim() : null;
+
+      return db.withTransaction(async () => {
+        const muted = await db.getFirst<{ package_name: string }>(
+          'SELECT package_name FROM muted_packages WHERE package_name = ?',
+          [capture.sourcePackage]
+        );
+        if (muted) {
+          return { inserted: false, transaction: null, triggeredAlert: null };
+        }
+
+        const duplicate = await db.getFirst<{ id: string }>(
+          `SELECT id FROM transactions
+           WHERE source_package = ? AND amount = ? AND ABS(created_at_ms - ?) <= 60000
+           LIMIT 1`,
+          [capture.sourcePackage, validAmount, createdAtMs]
+        );
+        if (duplicate) {
+          return { inserted: false, transaction: null, triggeredAlert: null };
+        }
+
+        const settings = await readSettingsTx();
+        // Lazily create today's daily_budgets row without running full rollover from background capture.
+        const todayBudget = await upsertBudgetRowTx(today, settings);
+        const storedPayload = settings.store_raw_payload
+          ? capture.rawPayload
+          : null;
+        const confirmedInt = capture.confirmed ? 1 : 0;
+
+        await db.run(
+          `INSERT INTO transactions
+             (id, amount, type, source_app, source_package, raw_payload, category, note, confirmed, budget_date, local_hour, created_at_ms)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            id,
+            validAmount,
+            validType,
+            capture.sourceApp,
+            capture.sourcePackage,
+            storedPayload,
+            validCategory,
+            trimmedNote,
+            confirmedInt,
+            today,
+            localHour,
+            createdAtMs,
+          ]
+        );
+
+        const row = await db.getFirst<TransactionRow>(
+          'SELECT * FROM transactions WHERE id = ?',
+          [id]
+        );
+        if (!row) {
+          throw new Error('Failed to load inserted captured notification');
+        }
+
+        let triggeredAlert: AlertThreshold | null = null;
+        if (confirmedInt === 1 && validType === 'expense') {
+          const snapshot = await buildSnapshotTx(today, todayBudget, {
+            kind: 'none',
+          });
+          triggeredAlert = await evaluateAlertLatchTx(today, snapshot, settings);
+        }
+
+        return {
+          inserted: true,
+          transaction: mapTransactionRow(row),
+          triggeredAlert,
+        };
+      });
+    },
+
+    async getPendingCaptures(): Promise<LedgerTransaction[]> {
+      const rows = await db.getAll<TransactionRow>(
+        `SELECT * FROM transactions
+         WHERE confirmed = 0
+         ORDER BY created_at_ms DESC`
+      );
+      return rows.map(mapTransactionRow);
+    },
+
+    async resolvePendingCapture(
+      id: TransactionId,
+      action: PendingAction,
+      now: Date = new Date()
+    ): Promise<QuotaSnapshot> {
+      const today = toLocalDate(now);
+      return db.withTransaction(async () => {
+        const existing = await db.getFirst<TransactionRow>(
+          'SELECT * FROM transactions WHERE id = ?',
+          [id]
+        );
+        if (!existing) {
+          throw new Error(`Pending transaction not found: ${id}`);
+        }
+
+        const settings = await readSettingsTx();
+        const { budget, resolution } = await ensureTodayAndRolloverTx(
+          today,
+          now.getTime(),
+          settings
+        );
+
+        if (action.kind === 'confirm') {
+          const targetDate =
+            action.targetDateMode === 'today_quota'
+              ? today
+              : existing.budget_date;
+          await db.run(
+            'UPDATE transactions SET confirmed = 1, budget_date = ? WHERE id = ?',
+            [targetDate, id]
+          );
+          const snapshot = await buildSnapshotTx(today, budget, resolution);
+          if (targetDate === today && existing.type === 'expense') {
+            await evaluateAlertLatchTx(today, snapshot, settings);
+          }
+          return snapshot;
+        }
+
+        if (action.kind === 'ignore') {
+          await db.run(
+            'UPDATE transactions SET confirmed = -1 WHERE id = ?',
+            [id]
+          );
+          const snapshot = await buildSnapshotTx(today, budget, resolution);
+          await rearmAlertLatchesTx(today, snapshot, settings);
+          return snapshot;
+        }
+
+        if (action.kind === 'edit_and_confirm') {
+          const validAmount = parseIdrAmount(action.amount);
+          const nextType = action.type
+            ? TransactionTypeSchema.parse(action.type)
+            : existing.type;
+          const nextCategory = action.category
+            ? TransactionCategorySchema.parse(action.category)
+            : existing.category;
+          const targetDate =
+            action.targetDateMode === 'today_quota'
+              ? today
+              : existing.budget_date;
+
+          await db.run(
+            `UPDATE transactions
+             SET amount = ?, type = ?, category = ?, confirmed = 1, budget_date = ?
+             WHERE id = ?`,
+            [validAmount, nextType, nextCategory, targetDate, id]
+          );
+          const snapshot = await buildSnapshotTx(today, budget, resolution);
+          if (targetDate === today && nextType === 'expense') {
+            await evaluateAlertLatchTx(today, snapshot, settings);
+          } else {
+            await rearmAlertLatchesTx(today, snapshot, settings);
+          }
+          return snapshot;
+        }
+
+        const restoredDate = action.previousBudgetDate ?? existing.budget_date;
+        await db.run(
+          'UPDATE transactions SET confirmed = 0, budget_date = ? WHERE id = ?',
+          [restoredDate, id]
+        );
+        const snapshot = await buildSnapshotTx(today, budget, resolution);
+        await rearmAlertLatchesTx(today, snapshot, settings);
+        return snapshot;
+      });
+    },
+
+    async mutePackage(
+      packageName: PackageName,
+      now: Date = new Date()
+    ): Promise<void> {
+      const normalized = asPackageName(packageName);
+      await db.run(
+        `INSERT OR IGNORE INTO muted_packages (package_name, muted_at)
+         VALUES (?, ?)`,
+        [normalized, now.toISOString()]
+      );
+    },
+
+    async unmutePackage(packageName: PackageName): Promise<void> {
+      const normalized = asPackageName(packageName);
+      await db.run('DELETE FROM muted_packages WHERE package_name = ?', [
+        normalized,
+      ]);
+    },
+
+    async getMutedPackages(): Promise<MutedPackage[]> {
+      const rows = await db.getAll<{ package_name: string; muted_at: string }>(
+        'SELECT package_name, muted_at FROM muted_packages ORDER BY muted_at DESC'
+      );
+      return rows.map((r) => ({
+        package_name: asPackageName(r.package_name),
+        muted_at: r.muted_at,
+      }));
+    },
+
+    async getSavingsSummary() {
+      const rows = await db.getAll<{
+        id: string;
+        source_date: string;
+        entry_type: string;
+        amount: number;
+        created_at_ms: number;
+      }>(
+        'SELECT id, source_date, entry_type, amount, created_at_ms FROM savings_ledger ORDER BY created_at_ms DESC'
+      );
+
+      let totalBalance = 0;
+      const entries: SavingsLedgerEntry[] = rows.map((r) => {
+        totalBalance += r.amount;
+        return {
+          id: r.id,
+          source_date: parseLocalDate(r.source_date),
+          entry_type: SavingsEntryTypeSchema.parse(r.entry_type),
+          amount: r.amount,
+          created_at_ms: r.created_at_ms,
+        };
+      });
+
+      return { totalBalance, entries };
+    },
+
+    async recordSavingsAdjustment(
+      entryType: 'adjustment' | 'withdrawal',
+      amount: SignedIdrDelta,
+      now: Date = new Date()
+    ): Promise<number> {
+      const validDelta = parseSignedIdrDelta(amount);
+      const validType =
+        entryType === 'withdrawal' ? 'withdrawal' : 'adjustment';
+      const normalizedAmount =
+        validType === 'withdrawal' && validDelta > 0 ? -validDelta : validDelta;
+      const today = toLocalDate(now);
+
+      return db.withTransaction(async () => {
+        await db.run(
+          `INSERT INTO savings_ledger (id, source_date, entry_type, amount, created_at_ms)
+           VALUES (?, ?, ?, ?, ?)`,
+          [generateId(), today, validType, normalizedAmount, now.getTime()]
+        );
+        const totalRow = await db.getFirst<{ total: number }>(
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM savings_ledger'
+        );
+        return totalRow?.total ?? 0;
+      });
+    },
+
+    async getInsightsSummary(
+      days: 7 | 30,
+      now: Date = new Date()
+    ): Promise<InsightsSummary> {
+      const today = toLocalDate(now);
+      const startDate = addDaysLocalDate(today, -(days - 1));
+
+      const dayRows = await db.getAll<{
+        date: string;
+        total: number;
+        count: number;
+      }>(
+        `SELECT budget_date AS date, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
+         FROM transactions
+         WHERE budget_date >= ? AND budget_date <= ? AND confirmed = 1 AND type = 'expense'
+         GROUP BY budget_date
+         ORDER BY budget_date ASC`,
+        [startDate, today]
+      );
+
+      const hourRows = await db.getAll<{
+        hour: number;
+        total: number;
+        count: number;
+      }>(
+        `SELECT local_hour AS hour, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
+         FROM transactions
+         WHERE confirmed = 1 AND type = 'expense' AND budget_date >= ? AND budget_date <= ?
+         GROUP BY local_hour
+         ORDER BY local_hour ASC`,
+        [startDate, today]
+      );
+
+      const dailyBuckets: DailySpendBucket[] = dayRows.map((r) => ({
+        date: parseLocalDate(r.date),
+        total: r.total,
+        count: r.count,
+      }));
+
+      const hourlyBuckets: HourlySpendBucket[] = hourRows.map((r) => ({
+        hour: parseLocalHour(r.hour),
+        total: r.total,
+        count: r.count,
+      }));
+
+      let totalSpent = 0;
+      let peakDay: DailySpendBucket | null = null;
+      for (const bucket of dailyBuckets) {
+        totalSpent += bucket.total;
+        if (!peakDay || bucket.total > peakDay.total) {
+          peakDay = bucket;
+        }
+      }
+
+      let peakHour: HourlySpendBucket | null = null;
+      for (const bucket of hourlyBuckets) {
+        if (!peakHour || bucket.total > peakHour.total) {
+          peakHour = bucket;
+        }
+      }
+
+      return {
+        windowDays: days,
+        totalSpent,
+        dailyBuckets,
+        hourlyBuckets,
+        peakDay,
+        peakHour,
+      };
+    },
+
+    async getTransactionsByBucket(
+      filter: BucketFilter,
+      page: number,
+      pageSize = 20,
+      now: Date = new Date()
+    ): Promise<PaginatedTransactions> {
+      const safePage = Math.max(1, Math.trunc(page));
+      const safeSize = Math.max(1, Math.min(100, Math.trunc(pageSize)));
+      const offset = (safePage - 1) * safeSize;
+
+      if (filter.kind === 'date') {
+        const validDate = parseLocalDate(filter.date);
+        const countRow = await db.getFirst<{ cnt: number }>(
+          `SELECT COUNT(*) AS cnt FROM transactions
+           WHERE budget_date = ? AND confirmed = 1 AND type = 'expense'`,
+          [validDate]
+        );
+        const rows = await db.getAll<TransactionRow>(
+          `SELECT * FROM transactions
+           WHERE budget_date = ? AND confirmed = 1 AND type = 'expense'
+           ORDER BY created_at_ms DESC
+           LIMIT ? OFFSET ?`,
+          [validDate, safeSize, offset]
+        );
+        return {
+          items: rows.map(mapTransactionRow),
+          totalCount: countRow?.cnt ?? 0,
+          page: safePage,
+          pageSize: safeSize,
+        };
+      }
+
+      const today = toLocalDate(now);
+      const startDate = addDaysLocalDate(today, -(filter.windowDays - 1));
+      const validHour = parseLocalHour(filter.hour);
+
+      const countRow = await db.getFirst<{ cnt: number }>(
+        `SELECT COUNT(*) AS cnt FROM transactions
+         WHERE confirmed = 1 AND type = 'expense' AND local_hour = ? AND budget_date >= ? AND budget_date <= ?`,
+        [validHour, startDate, today]
+      );
+      const rows = await db.getAll<TransactionRow>(
+        `SELECT * FROM transactions
+         WHERE confirmed = 1 AND type = 'expense' AND local_hour = ? AND budget_date >= ? AND budget_date <= ?
+         ORDER BY created_at_ms DESC
+         LIMIT ? OFFSET ?`,
+        [validHour, startDate, today, safeSize, offset]
+      );
+
+      return {
+        items: rows.map(mapTransactionRow),
+        totalCount: countRow?.cnt ?? 0,
+        page: safePage,
+        pageSize: safeSize,
+      };
     },
   };
 }
