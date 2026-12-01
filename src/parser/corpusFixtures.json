@@ -1,0 +1,289 @@
+[
+  {
+    "id": "bca-01",
+    "packageName": "com.bca",
+    "title": "BCA Mobile",
+    "text": "Pembayaran QRIS Rp35.000,00 berhasil di Warung Mbah",
+    "autoLogHighConfidence": false,
+    "expectedKind": "matched",
+    "expectedAmount": 35000,
+    "expectedTxType": "expense",
+    "expectedConfirmed": false
+  },
+  {
+    "id": "bca-02",
+    "packageName": "com.bca",
+    "title": "BCA Mobile",
+    "text": "Pembayaran QRIS Rp35.000,00 berhasil di Warung Mbah",
+    "autoLogHighConfidence": true,
+    "expectedKind": "matched",
+    "expectedAmount": 35000,
+    "expectedTxType": "expense",
+    "expectedConfirmed": true
+  },
+  {
+    "id": "bca-03",
+    "packageName": "com.bca",
+    "title": "BCA Mobile",
+    "text": "Transfer Rp150.000 ke RINA berhasil. Saldo Rp2.450.000",
+    "autoLogHighConfidence": true,
+    "expectedKind": "matched",
+    "expectedAmount": 150000,
+    "expectedTxType": "expense",
+    "expectedConfirmed": true
+  },
+  {
+    "id": "bca-04",
+    "packageName": "com.bca",
+    "title": "BCA Mobile",
+    "text": "Debit IDR 42,500.00 di Indomaret. Sisa saldo IDR 800,000.00",
+    "autoLogHighConfidence": true,
+    "expectedKind": "matched",
+    "expectedAmount": 42500,
+    "expectedTxType": "expense",
+    "expectedConfirmed": true
+  },
+  {
+    "id": "bca-05",
+    "packageName": "com.bca",
+    "title": "BCA Mobile",
+    "text": "Dana masuk Rp500.000 dari PT MAJU",
+    "autoLogHighConfidence": false,
+    "expectedKind": "matched",
+    "expectedAmount": 500000,
+    "expectedTxType": "income",
+    "expectedConfirmed": false
+  },
+  {
+    "id": "bca-06",
+    "packageName": "com.bca",
+    "title": "BCA Promo",
+    "text": "Diskon Rp50.000 pakai QRIS BCA hari ini!",
+    "autoLogHighConfidence": true,
+    "expectedKind": "ignored"
+  },
+  {
+    "id": "mandiri-01",
+    "packageName": "id.bmri.livin",
+    "title": "Livin' by Mandiri",
+    "text": "Transaksi Rp28.500 berhasil di Kopi Kenangan",
+    "autoLogHighConfidence": false,
+    "expectedKind": "matched",
+    "expectedAmount": 28500,
+    "expectedTxType": "expense",
+    "expectedConfirmed": false
+  },
+  {
+    "id": "mandiri-02",
+    "packageName": "id.bmri.livin",
+    "title": "Livin' by Mandiri",
+    "text": "QRIS IDR 75,000.00 sukses di Alfamart",
+    "autoLogHighConfidence": true,
+    "expectedKind": "matched",
+    "expectedAmount": 75000,
+    "expectedTxType": "expense",
+    "expectedConfirmed": true
+  },
+  {
+    "id": "mandiri-03",
+    "packageName": "id.bmri.livin",
+    "title": "Livin' by Mandiri",
+    "text": "Transfer sebesar Rp250.000 berhasil ke Budi. Saldo Rp1.900.000",
+    "autoLogHighConfidence": true,
+    "expectedKind": "matched",
+    "expectedAmount": 250000,
+    "expectedTxType": "expense",
+    "expectedConfirmed": true
+  },
+  {
+    "id": "mandiri-04",
+    "packageName": "id.bmri.livin",
+    "title": "Livin' by Mandiri",
+    "text": "Transfer masuk Rp1.200.000 ke rekening anda",
+    "autoLogHighConfidence": true,
+    "expectedKind": "matched",
+    "expectedAmount": 1200000,
+    "expectedTxType": "income",
+    "expectedConfirmed": true
+  },
+  {
+    "id": "mandiri-05",
+    "packageName": "id.bmri.livin",
+    "title": "Livin' Promo",
+    "text": "Cashback Rp25.000 transaksi Livin poin minggu ini",
+    "autoLogHighConfidence": true,
+    "expectedKind": "ignored"
+  },
+  {
+    "id": "bri-01",
+    "packageName": "id.co.bri.brimo",
+    "title": "BRImo",
+    "text": "Pembayaran Rp19.000 berhasil untuk PLN Token",
+    "autoLogHighConfidence": false,
+    "expectedKind": "matched",
+    "expectedAmount": 19000,
+    "expectedTxType": "expense",
+    "expectedConfirmed": false
+  },
+  {
+    "id": "bri-02",
+    "packageName": "id.co.bri.brimo",
+    "title": "BRImo",
+    "text": "QRIS senilai Rp64.000,00 sukses di Bakmi GM",
+    "autoLogHighConfidence": true,
+    "expectedKind": "matched",
+    "expectedAmount": 64000,
+    "expectedTxType": "expense",
+    "expectedConfirmed": true
+  },
+  {
+    "id": "bri-03",
+    "packageName": "id.co.bri.brimo",
+    "title": "BRImo",
+    "text": "Transfer Rp300.000 berhasil ke Bank Lain. Saldo Rp4.500.000",
+    "autoLogHighConfidence": true,
+    "expectedKind": "matched",
+    "expectedAmount": 300000,
+    "expectedTxType": "expense",
+    "expectedConfirmed": true
+  },
+  {
+    "id": "bri-04",
+    "packageName": "id.co.bri.brimo",
+    "title": "BRImo",
+    "text": "Dana masuk Rp750.000 dari BRI Virtual",
+    "autoLogHighConfidence": false,
+    "expectedKind": "matched",
+    "expectedAmount": 750000,
+    "expectedTxType": "income",
+    "expectedConfirmed": false
+  },
+  {
+    "id": "bri-05",
+    "packageName": "id.co.bri.brimo",
+    "title": "BRImo",
+    "text": "Promo voucher Rp100.000 BRImo FSTVL",
+    "autoLogHighConfidence": true,
+    "expectedKind": "ignored"
+  },
+  {
+    "id": "gopay-01",
+    "packageName": "com.gojek.app",
+    "title": "GoPay",
+    "text": "Bayar GoPay Rp22.000 di Warteg Bahari berhasil",
+    "autoLogHighConfidence": false,
+    "expectedKind": "matched",
+    "expectedAmount": 22000,
+    "expectedTxType": "expense",
+    "expectedConfirmed": false
+  },
+  {
+    "id": "gopay-02",
+    "packageName": "com.gojek.app",
+    "title": "GoPay",
+    "text": "QRIS Rp14.500 berhasil dibayar",
+    "autoLogHighConfidence": true,
+    "expectedKind": "matched",
+    "expectedAmount": 14500,
+    "expectedTxType": "expense",
+    "expectedConfirmed": true
+  },
+  {
+    "id": "gopay-03",
+    "packageName": "com.gojek.app",
+    "title": "GoPay",
+    "text": "Top up GoPay Rp100.000 berhasil dari BCA",
+    "autoLogHighConfidence": true,
+    "expectedKind": "matched",
+    "expectedAmount": 100000,
+    "expectedTxType": "income",
+    "expectedConfirmed": true
+  },
+  {
+    "id": "gopay-04",
+    "packageName": "com.gojek.app",
+    "title": "GoPay",
+    "text": "Gratis ongkir & diskon Rp15.000 buat GoFood!",
+    "autoLogHighConfidence": true,
+    "expectedKind": "ignored"
+  },
+  {
+    "id": "dana-01",
+    "packageName": "id.dana",
+    "title": "DANA",
+    "text": "Berhasil bayar Rp12.000 di Alfamidi",
+    "autoLogHighConfidence": false,
+    "expectedKind": "matched",
+    "expectedAmount": 12000,
+    "expectedTxType": "expense",
+    "expectedConfirmed": false
+  },
+  {
+    "id": "dana-02",
+    "packageName": "id.dana",
+    "title": "DANA",
+    "text": "Kirim DANA Rp85.000 berhasil ke Siti",
+    "autoLogHighConfidence": true,
+    "expectedKind": "matched",
+    "expectedAmount": 85000,
+    "expectedTxType": "expense",
+    "expectedConfirmed": true
+  },
+  {
+    "id": "dana-03",
+    "packageName": "id.dana",
+    "title": "DANA",
+    "text": "Isi saldo Rp200.000 berhasil",
+    "autoLogHighConfidence": false,
+    "expectedKind": "matched",
+    "expectedAmount": 200000,
+    "expectedTxType": "income",
+    "expectedConfirmed": false
+  },
+  {
+    "id": "dana-04",
+    "packageName": "id.dana",
+    "title": "DANA",
+    "text": "Klaim DANA Kaget promo Rp50.000 sekarang",
+    "autoLogHighConfidence": true,
+    "expectedKind": "ignored"
+  },
+  {
+    "id": "generic-01",
+    "packageName": "com.jago.digitalbanking",
+    "title": "Bank Jago",
+    "text": "Pembayaran QRIS Rp35.000 berhasil. Saldo Rp1.250.000",
+    "autoLogHighConfidence": true,
+    "expectedKind": "matched",
+    "expectedAmount": 35000,
+    "expectedTxType": "expense",
+    "expectedConfirmed": false
+  },
+  {
+    "id": "generic-02",
+    "packageName": "com.jago.digitalbanking",
+    "title": "Bank Jago",
+    "text": "Saldo Rp1.250.000. Transaksi Rp25.000 berhasil di Kantin",
+    "autoLogHighConfidence": true,
+    "expectedKind": "matched",
+    "expectedAmount": 25000,
+    "expectedTxType": "expense",
+    "expectedConfirmed": false
+  },
+  {
+    "id": "generic-03",
+    "packageName": "com.seabank.id",
+    "title": "SeaBank",
+    "text": "Transfer masuk Rp500.000 berhasil diterima",
+    "autoLogHighConfidence": true,
+    "expectedKind": "ignored"
+  },
+  {
+    "id": "generic-04",
+    "packageName": "com.ovo.app",
+    "title": "OVO",
+    "text": "Menangkan cashback Rp100.000 minggu ini!",
+    "autoLogHighConfidence": true,
+    "expectedKind": "ignored"
+  }
+]
