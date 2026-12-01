@@ -22,6 +22,8 @@ function loadDefaultRules(): ParserRuleRecord[] {
 describe('IDR normalizer & static ReDoS validator', () => {
   test('strips trailing decimal cents before removing thousand separators', () => {
     expect(normalizeIdrAmount('Rp35.000,00')).toBe(35_000);
+    expect(normalizeIdrAmount('Rp35.000,00.')).toBe(35_000);
+    expect(normalizeIdrAmount('IDR 35,000.00,')).toBe(35_000);
     expect(normalizeIdrAmount('IDR 35,000.00')).toBe(35_000);
     expect(normalizeIdrAmount('Rp 1.250.000')).toBe(1_250_000);
     expect(normalizeIdrAmount('Rp35000')).toBe(35_000);
@@ -32,12 +34,15 @@ describe('IDR normalizer & static ReDoS validator', () => {
 
   test('rejects nested quantifiers, backreferences, lookarounds, and invalid regex syntax', () => {
     expect(validateRegexSafety('(a+)+').safe).toBe(false);
+    expect(validateRegexSafety('((a|aa))+').safe).toBe(false);
+    expect(validateRegexSafety('((?:a|ab))+').safe).toBe(false);
     expect(validateRegexSafety('(.*)*').safe).toBe(false);
     expect(validateRegexSafety('([0-9]+){2,}').safe).toBe(false);
     expect(validateRegexSafety('(\\d+)\\1').safe).toBe(false);
     expect(validateRegexSafety('(?=Rp)\\d+').safe).toBe(false);
     expect(validateRegexSafety('(?<=Rp)\\d+').safe).toBe(false);
     expect(validateRegexSafety('[unclosed').safe).toBe(false);
+    expect(validateRegexSafety('[^]]+').safe).toBe(true);
 
     for (const rule of defaultRules) {
       expect(validateRegexSafety(rule.regex_pattern).safe).toBe(true);
@@ -190,5 +195,22 @@ describe('Notification filter, default capture mode, and 5-provider corpus', () 
         }
       }
     }
+
+    const trailingSentenceDot = parseNotification(
+      {
+        packageName: 'com.bca',
+        title: 'BCA Mobile',
+        text: 'Pembayaran QRIS Rp35.000,00. Saldo Rp1.250.000',
+        isGroupSummary: false,
+        isOngoing: false,
+      },
+      rules,
+      new Set(),
+      false
+    );
+    expect(trailingSentenceDot).toMatchObject({
+      kind: 'matched',
+      amount: 35_000,
+    });
   });
 });

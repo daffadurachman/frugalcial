@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.io.Closeable
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -34,21 +35,23 @@ class FrugalcialDbHelper(context: Context) :
         File(File(context.filesDir, "SQLite").apply { mkdirs() }, "frugalcial_v1.db").absolutePath,
         null,
         1
-    ) {
+    ), Closeable {
+
+    private fun applyPragmas(db: SQLiteDatabase) {
+        db.rawQuery("PRAGMA journal_mode = WAL", null).use { it.moveToFirst() }
+        db.execSQL("PRAGMA foreign_keys = ON")
+        db.rawQuery("PRAGMA busy_timeout = 5000", null).use { it.moveToFirst() }
+    }
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.enableWriteAheadLogging()
-        db.rawQuery("PRAGMA journal_mode = WAL", null).close()
-        db.execSQL("PRAGMA foreign_keys = ON")
-        db.rawQuery("PRAGMA busy_timeout = 5000", null).close()
+        applyPragmas(db)
     }
 
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
-        db.rawQuery("PRAGMA journal_mode = WAL", null).close()
-        db.execSQL("PRAGMA foreign_keys = ON")
-        db.rawQuery("PRAGMA busy_timeout = 5000", null).close()
+        applyPragmas(db)
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -154,6 +157,16 @@ class FrugalcialDbHelper(context: Context) :
         }
     }
 
+    fun hasRulesForPackage(packageName: String): Boolean {
+        val db = readableDatabase
+        db.rawQuery(
+            "SELECT 1 FROM parser_rules WHERE package_name = ? LIMIT 1",
+            arrayOf(packageName)
+        ).use { cursor ->
+            return cursor.moveToFirst()
+        }
+    }
+
     fun loadActiveRules(packageName: String): List<NativeParserRule> {
         val db = readableDatabase
         val rules = mutableListOf<NativeParserRule>()
@@ -211,7 +224,7 @@ class FrugalcialDbHelper(context: Context) :
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timestampMs))
         val localHour = cal.get(Calendar.HOUR_OF_DAY)
 
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
             db.rawQuery(
                 "SELECT id FROM transactions WHERE source_package = ? AND amount = ? AND ABS(created_at_ms - ?) <= 60000 LIMIT 1",
@@ -246,34 +259,10 @@ class FrugalcialDbHelper(context: Context) :
             }
             db.insertOrThrow("transactions", null, cv)
 
-            var triggeredAlert: String? = null
-            var remaining = 0L
-            if (confirmed && txType == "expense") {
-                var effective = settings.baseAllocation
-                db.rawQuery(
-                    "SELECT base_allocation + carryover_amount FROM daily_budgets WHERE date = ?",
-                    arrayOf(today)
-                ).use { c ->
-                    if (c.moveToFirst()) effective = c.getLong(0)
-                }
-                var spent = 0L
-                db.rawQuery(
-                    "SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE budget_date = ? AND type = 'expense' AND confirmed = 1",
-                    arrayOf(today)
-                ).use { c ->
-                    if (c.moveToFirst()) spent = c.getLong(0)
-                }
-                remaining = maxOf(0L, effective - spent)
-                val pct = if (effective > 0) ((effective - spent).toDouble() / effective) * 100.0 else 0.0
-
-                if (remaining <= 0L && settings.lastAlertDate0 != today) {
-                    upsertSetting(db, "last_alert_date_0", today)
-                    upsertSetting(db, "last_alert_date_20", today)
-                    if (settings.alertsEnabled) triggeredAlert = "depleted_0"
-                } else if (remaining > 0L && pct <= 20.0 && settings.lastAlertDate20 != today) {
-                    upsertSetting(db, "last_alert_date_20", today)
-                    if (settings.alertsEnabled) triggeredAlert = "low_20"
-                }
+            val (triggeredAlert, remaining) = if (confirmed && txType == "expense") {
+                evaluateThresholdAlertTx(db, today, settings)
+            } else {
+                null to 0L
             }
 
             db.setTransactionSuccessful()
@@ -283,16 +272,82 @@ class FrugalcialDbHelper(context: Context) :
         }
     }
 
-    fun resolveTransactionStatus(txId: String, confirmedValue: Int) {
+    fun resolveTransactionStatus(txId: String, confirmedValue: Int): CaptureInsertResult {
         val db = writableDatabase
-        db.beginTransaction()
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        db.beginTransactionNonExclusive()
         try {
+            var txType = "expense"
+            var budgetDate = today
+            db.rawQuery(
+                "SELECT type, budget_date FROM transactions WHERE id = ? LIMIT 1",
+                arrayOf(txId)
+            ).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    txType = cursor.getString(0)
+                    budgetDate = cursor.getString(1)
+                }
+            }
+
             val cv = ContentValues().apply { put("confirmed", confirmedValue) }
-            db.update("transactions", cv, "id = ?", arrayOf(txId))
+            val updated = db.update("transactions", cv, "id = ?", arrayOf(txId))
+            if (updated == 0) {
+                db.setTransactionSuccessful()
+                return CaptureInsertResult(false, null, null, 0L)
+            }
+
+            var triggeredAlert: String? = null
+            var remaining = 0L
+            if (confirmedValue == 1 && txType == "expense" && budgetDate == today) {
+                val settings = readSettings()
+                db.execSQL(
+                    "INSERT OR IGNORE INTO daily_budgets (date, base_allocation, carryover_amount, rollover_mode, rollover_resolved) VALUES (?, ?, 0, ?, 0)",
+                    arrayOf(today, settings.baseAllocation, settings.rolloverMode)
+                )
+                val alertRes = evaluateThresholdAlertTx(db, today, settings)
+                triggeredAlert = alertRes.first
+                remaining = alertRes.second
+            }
+
             db.setTransactionSuccessful()
+            return CaptureInsertResult(true, txId, triggeredAlert, remaining)
         } finally {
             db.endTransaction()
         }
+    }
+
+    private fun evaluateThresholdAlertTx(
+        db: SQLiteDatabase,
+        today: String,
+        settings: DbSettingsSnapshot
+    ): Pair<String?, Long> {
+        var effective = settings.baseAllocation
+        db.rawQuery(
+            "SELECT base_allocation + carryover_amount FROM daily_budgets WHERE date = ?",
+            arrayOf(today)
+        ).use { c ->
+            if (c.moveToFirst()) effective = c.getLong(0)
+        }
+        var spent = 0L
+        db.rawQuery(
+            "SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE budget_date = ? AND type = 'expense' AND confirmed = 1",
+            arrayOf(today)
+        ).use { c ->
+            if (c.moveToFirst()) spent = c.getLong(0)
+        }
+        val remaining = maxOf(0L, effective - spent)
+        val pct = if (effective > 0) ((effective - spent).toDouble() / effective) * 100.0 else 0.0
+
+        var triggeredAlert: String? = null
+        if (remaining <= 0L && settings.lastAlertDate0 != today) {
+            upsertSetting(db, "last_alert_date_0", today)
+            upsertSetting(db, "last_alert_date_20", today)
+            if (settings.alertsEnabled) triggeredAlert = "depleted_0"
+        } else if (remaining > 0L && pct <= 20.0 && settings.lastAlertDate20 != today) {
+            upsertSetting(db, "last_alert_date_20", today)
+            if (settings.alertsEnabled) triggeredAlert = "low_20"
+        }
+        return triggeredAlert to remaining
     }
 
     private fun upsertSetting(db: SQLiteDatabase, key: String, value: String) {
@@ -300,5 +355,9 @@ class FrugalcialDbHelper(context: Context) :
             "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             arrayOf(key, value)
         )
+    }
+
+    override fun close() {
+        super.close()
     }
 }

@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AppState,
+  PermissionsAndroid,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -54,12 +57,44 @@ export default function HomeScreen({ androidBridgeOverride }: HomeScreenProps) {
   );
 
   useEffect(() => {
+    if (isReady && settings && !settings.onboarding_completed) {
+      router.replace('/onboarding');
+    }
+  }, [isReady, router, settings]);
+
+  useEffect(() => {
     if (androidBridgeOverride) {
       setAndroidBridge(androidBridgeOverride);
       return;
     }
-    void loadAndroidBridgeState().then(setAndroidBridge);
+
+    const syncBridge = async () => {
+      const bridge = await loadAndroidBridgeState();
+      if (bridge.isSupported && bridge.isAccessEnabled && !bridge.isListenerConnected) {
+        await bridge.requestRebindListener();
+      }
+      setAndroidBridge(bridge);
+    };
+
+    void syncBridge();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void syncBridge();
+      }
+    });
+    return () => sub.remove();
   }, [androidBridgeOverride]);
+
+  async function requestAndroidPostNotificationsIfNeeded() {
+    if (Platform.OS !== 'android') return;
+    const perm = PermissionsAndroid?.PERMISSIONS?.POST_NOTIFICATIONS;
+    if (!perm || typeof PermissionsAndroid.request !== 'function') return;
+    try {
+      await PermissionsAndroid.request(perm);
+    } catch {
+      // Older Android API < 33 ignores or grants notification posting by default.
+    }
+  }
 
   if (initError) {
     return (
@@ -212,9 +247,10 @@ export default function HomeScreen({ androidBridgeOverride }: HomeScreenProps) {
                       <Text style={styles.askSecondaryText}>1. App Info</Text>
                     </Pressable>
                     <Pressable
-                      onPress={() =>
-                        void androidBridge.openNotificationAccessSettings()
-                      }
+                      onPress={() => {
+                        void requestAndroidPostNotificationsIfNeeded();
+                        void androidBridge.openNotificationAccessSettings();
+                      }}
                       style={styles.askPrimaryBtn}
                     >
                       <Text style={styles.askPrimaryText}>2. Notification Access</Text>
@@ -266,10 +302,13 @@ export default function HomeScreen({ androidBridgeOverride }: HomeScreenProps) {
                     todayDate={snapshot.date}
                     viewportWidth={width}
                     effectiveFontScale={effectiveScale}
-                    onConfirm={(item: NotificationTransaction) =>
+                    onConfirm={(item: NotificationTransaction, targetDateMode) =>
                       void resolvePendingCapture(
                         item,
-                        { kind: 'confirm', targetDateMode: 'today_quota' },
+                        {
+                          kind: 'confirm',
+                          targetDateMode: targetDateMode ?? 'today_quota',
+                        },
                         `${item.sourceApp} dikonfirmasi`
                       )
                     }
@@ -280,14 +319,14 @@ export default function HomeScreen({ androidBridgeOverride }: HomeScreenProps) {
                         `${item.sourceApp} diabaikan`
                       )
                     }
-                    onEditConfirm={(item, amount, txType) =>
+                    onEditConfirm={(item, amount, txType, targetDateMode) =>
                       void resolvePendingCapture(
                         item,
                         {
                           kind: 'edit_and_confirm',
                           amount,
                           type: txType,
-                          targetDateMode: 'today_quota',
+                          targetDateMode: targetDateMode ?? 'today_quota',
                         },
                         `${item.sourceApp} diperbarui`
                       )

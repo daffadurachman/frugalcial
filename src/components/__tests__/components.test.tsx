@@ -92,13 +92,13 @@ describe('Accessibility scaling & core components', () => {
     expect(overspentView.getByText('120% terpakai — Over by Rp20.000')).toBeTruthy();
   });
 
-  test('ConfirmationCard shows snippet, cross-day badge, vertical stack on 360dp@1.35x, and actions', async () => {
+  test('ConfirmationCard shows snippet, cross-day choice, vertical stack on 360dp@1.35x, and same-day Confirm', async () => {
     const onConfirm = jest.fn();
     const onIgnore = jest.fn();
     const onEditConfirm = jest.fn();
     const onMute = jest.fn();
 
-    const { getByText, getByTestId } = await render(
+    const crossDayView = await render(
       <ConfirmationCard
         transaction={makePendingTx({ budgetDate: parseLocalDate('2026-11-30') })}
         todayDate={parseLocalDate('2026-12-01')}
@@ -111,22 +111,40 @@ describe('Accessibility scaling & core components', () => {
       />
     );
 
-    expect(getByText('BCA Mobile')).toBeTruthy();
-    expect(getByText('Rp50.000')).toBeTruthy();
-    expect(getByText(/Pembayaran QRIS/)).toBeTruthy();
-    expect(getByText('2026-11-30')).toBeTruthy();
+    expect(crossDayView.getByText('BCA Mobile')).toBeTruthy();
+    expect(crossDayView.getByText('Rp50.000')).toBeTruthy();
+    expect(crossDayView.getByText(/Pembayaran QRIS/)).toBeTruthy();
+    expect(crossDayView.getByText('2026-11-30')).toBeTruthy();
 
-    const actionRow = getByTestId('confirmation-actions');
+    const actionRow = crossDayView.getByTestId('confirmation-actions');
     const styleFlat = Array.isArray(actionRow.props.style)
       ? Object.assign({}, ...actionRow.props.style)
       : actionRow.props.style;
     expect(styleFlat.flexDirection).toBe('column');
 
-    await fireEvent.press(getByText('Confirm'));
-    expect(onConfirm).toHaveBeenCalledTimes(1);
+    await fireEvent.press(crossDayView.getByText('Masuk kuota hari ini'));
+    expect(onConfirm).toHaveBeenCalledWith(expect.anything(), 'today_quota');
 
-    await fireEvent.press(getByText('Ignore'));
+    await fireEvent.press(crossDayView.getByText('Catat di 2026-11-30'));
+    expect(onConfirm).toHaveBeenCalledWith(expect.anything(), 'original_date');
+
+    await fireEvent.press(crossDayView.getByText('Ignore'));
     expect(onIgnore).toHaveBeenCalledTimes(1);
+
+    const sameDayView = await render(
+      <ConfirmationCard
+        transaction={makePendingTx({ budgetDate: parseLocalDate('2026-12-01') })}
+        todayDate={parseLocalDate('2026-12-01')}
+        viewportWidth={400}
+        effectiveFontScale={1.0}
+        onConfirm={onConfirm}
+        onIgnore={onIgnore}
+        onEditConfirm={onEditConfirm}
+        onMutePackage={onMute}
+      />
+    );
+    await fireEvent.press(sameDayView.getByText('Confirm'));
+    expect(onConfirm).toHaveBeenCalledTimes(3);
   });
 
   test('TransactionRow wraps at >=1.2x scale and keeps 44dp minHeight in Compact Mode', async () => {

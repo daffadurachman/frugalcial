@@ -1,4 +1,12 @@
 import type { SqliteExecutor } from '../db/sqlitePort';
+import { SCHEMA_VERSION } from '../db/schema';
+import { createBackupService } from '../backup/backupService';
+import type { CryptoBackend } from '../backup/cryptoBackend';
+import type { FetchLike } from '../backup/driveClient';
+import {
+  syncRulesFromRemote,
+  type RuleSyncResult,
+} from '../parser/ruleSyncClient';
 import {
   addDaysLocalDate,
   parseLocalDate,
@@ -8,6 +16,8 @@ import {
 } from '../domain/dates';
 import { parseIdrAmount, parseSignedIdrDelta } from '../domain/idr';
 import {
+  AppSettingsSchema,
+  type BackupSnapshotV1,
   parseAppSettingsKV,
   SavingsEntryTypeSchema,
   serializeAppSettingsKV,
@@ -29,6 +39,7 @@ import {
   type RolloverResolution,
   type SavingsLedgerEntry,
   type SignedIdrDelta,
+  type SyncMetadata,
   type TransactionCategory,
   type TransactionId,
   type TransactionStatus,
@@ -77,6 +88,9 @@ export type PendingAction =
   | {
       readonly kind: 'undo';
       readonly previousBudgetDate?: LocalDate;
+      readonly previousAmount?: IdrAmount;
+      readonly previousType?: TransactionType;
+      readonly previousCategory?: TransactionCategory;
     };
 
 export interface DailySpendBucket {
@@ -111,6 +125,12 @@ export interface PaginatedTransactions {
   readonly pageSize: number;
 }
 
+export interface SyncMetadataPatch {
+  readonly provider?: 'local_only' | 'google_drive' | null;
+  readonly last_synced_at?: string | null;
+  readonly remote_file_id?: string | null;
+}
+
 export interface BudgetLedger {
   getQuotaSnapshot(now?: Date): Promise<QuotaSnapshot>;
   setBaseQuota(amount: IdrAmount, now?: Date): Promise<QuotaSnapshot>;
@@ -131,11 +151,15 @@ export interface BudgetLedger {
     readonly triggeredAlert: AlertThreshold | null;
   }>;
   getPendingCaptures(): Promise<LedgerTransaction[]>;
+  getTransactionById(id: TransactionId): Promise<LedgerTransaction | null>;
   resolvePendingCapture(
     id: TransactionId,
     action: PendingAction,
     now?: Date
-  ): Promise<QuotaSnapshot>;
+  ): Promise<{
+    readonly snapshot: QuotaSnapshot;
+    readonly triggeredAlert: AlertThreshold | null;
+  }>;
   updateTransaction(
     id: TransactionId,
     patch: UpdateTxPatch,
@@ -172,6 +196,24 @@ export interface BudgetLedger {
   ): Promise<PaginatedTransactions>;
   getSettings(): Promise<AppSettings>;
   updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
+  getSyncMetadata(): Promise<SyncMetadata>;
+  updateSyncMetadata(patch: SyncMetadataPatch): Promise<SyncMetadata>;
+  exportEncryptedBackup(
+    passphrase: string,
+    now?: Date
+  ): Promise<{ readonly blob: Uint8Array; readonly snapshot: BackupSnapshotV1 }>;
+  restoreEncryptedBackup(
+    blob: Uint8Array,
+    passphrase: string,
+    now?: Date
+  ): Promise<{
+    readonly restored: BackupSnapshotV1;
+    readonly preRestoreFallback: BackupSnapshotV1;
+  }>;
+  syncRemoteRules(
+    manifestUrl: string,
+    fetchFn?: FetchLike
+  ): Promise<RuleSyncResult>;
 }
 
 interface DailyBudgetRow {
@@ -255,9 +297,14 @@ function mapTransactionRow(row: TransactionRow): LedgerTransaction {
 }
 
 /** Creates the single deep BudgetLedger seam mediating all app reads and writes. */
-export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
-  async function readSettingsTx(): Promise<AppSettings> {
-    const rows = await db.getAll<{ key: string; value: string }>(
+export function createBudgetLedger(
+  db: SqliteExecutor,
+  cryptoBackend?: CryptoBackend
+): BudgetLedger {
+  const backupService = createBackupService(db, cryptoBackend);
+
+  async function readSettingsTx(tx: SqliteExecutor): Promise<AppSettings> {
+    const rows = await tx.getAll<{ key: string; value: string }>(
       'SELECT key, value FROM app_settings'
     );
     const kv: Record<string, string> = {};
@@ -267,10 +314,13 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
     return parseAppSettingsKV(kv);
   }
 
-  async function writeSettingsTx(settings: AppSettings): Promise<void> {
+  async function writeSettingsTx(
+    tx: SqliteExecutor,
+    settings: AppSettings
+  ): Promise<void> {
     const entries = Object.entries(serializeAppSettingsKV(settings));
     for (const [key, value] of entries) {
-      await db.run(
+      await tx.run(
         `INSERT INTO app_settings (key, value) VALUES (?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
         [key, value]
@@ -278,8 +328,11 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
     }
   }
 
-  async function computeDateSpendTx(date: LocalDate): Promise<number> {
-    const row = await db.getFirst<{ total: number }>(
+  async function computeDateSpendTx(
+    tx: SqliteExecutor,
+    date: LocalDate
+  ): Promise<number> {
+    const row = await tx.getFirst<{ total: number }>(
       `SELECT COALESCE(SUM(amount), 0) AS total
        FROM transactions
        WHERE budget_date = ? AND type = 'expense' AND confirmed = 1`,
@@ -289,16 +342,17 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
   }
 
   async function upsertBudgetRowTx(
+    tx: SqliteExecutor,
     date: LocalDate,
     settings: AppSettings
   ): Promise<DailyBudgetRow> {
-    await db.run(
+    await tx.run(
       `INSERT OR IGNORE INTO daily_budgets
          (date, base_allocation, carryover_amount, rollover_mode, rollover_resolved)
        VALUES (?, ?, 0, ?, 0)`,
       [date, settings.base_daily_allocation, settings.rollover_mode]
     );
-    const row = await db.getFirst<DailyBudgetRow>(
+    const row = await tx.getFirst<DailyBudgetRow>(
       `SELECT date, base_allocation, carryover_amount, rollover_mode, rollover_resolved
        FROM daily_budgets WHERE date = ?`,
       [date]
@@ -310,18 +364,19 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
   }
 
   async function ensureTodayAndRolloverTx(
+    tx: SqliteExecutor,
     today: LocalDate,
     nowMs: number,
     settings: AppSettings
   ): Promise<{ budget: DailyBudgetRow; resolution: RolloverResolution }> {
-    const futureRow = await db.getFirst<{ date: string }>(
+    const futureRow = await tx.getFirst<{ date: string }>(
       'SELECT date FROM daily_budgets WHERE date > ? ORDER BY date DESC LIMIT 1',
       [today]
     );
 
     if (futureRow) {
       const fallback =
-        (await db.getFirst<DailyBudgetRow>(
+        (await tx.getFirst<DailyBudgetRow>(
           `SELECT date, base_allocation, carryover_amount, rollover_mode, rollover_resolved
            FROM daily_budgets WHERE date = ?`,
           [today]
@@ -343,9 +398,9 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
       };
     }
 
-    let todayRow = await upsertBudgetRowTx(today, settings);
+    let todayRow = await upsertBudgetRowTx(tx, today, settings);
 
-    const latestUnresolved = await db.getFirst<DailyBudgetRow>(
+    const latestUnresolved = await tx.getFirst<DailyBudgetRow>(
       `SELECT date, base_allocation, carryover_amount, rollover_mode, rollover_resolved
        FROM daily_budgets
        WHERE date < ? AND rollover_resolved = 0
@@ -358,7 +413,7 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
     }
 
     const prevDate = parseLocalDate(latestUnresolved.date);
-    const prevSpent = await computeDateSpendTx(prevDate);
+    const prevSpent = await computeDateSpendTx(tx, prevDate);
     const leftover = Math.max(
       0,
       latestUnresolved.base_allocation +
@@ -367,13 +422,13 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
     );
 
     // Older skipped days never generate artificial savings or carryover (ASM-04).
-    await db.run(
+    await tx.run(
       'UPDATE daily_budgets SET rollover_resolved = 1 WHERE date < ?',
       [prevDate]
     );
 
     if (leftover === 0) {
-      await db.run(
+      await tx.run(
         'UPDATE daily_budgets SET rollover_resolved = 1 WHERE date = ?',
         [prevDate]
       );
@@ -392,13 +447,13 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
     }
 
     if (settings.rollover_mode === 'save') {
-      await db.run(
+      await tx.run(
         `INSERT OR IGNORE INTO savings_ledger
            (id, source_date, entry_type, amount, created_at_ms)
          VALUES (?, ?, 'rollover', ?, ?)`,
         [generateId(), prevDate, leftover, nowMs]
       );
-      await db.run(
+      await tx.run(
         'UPDATE daily_budgets SET rollover_resolved = 1 WHERE date = ?',
         [prevDate]
       );
@@ -413,17 +468,17 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
       };
     }
 
-    await db.run(
+    await tx.run(
       `UPDATE daily_budgets
        SET carryover_amount = carryover_amount + ?, rollover_mode = 'accumulate'
        WHERE date = ?`,
       [leftover, today]
     );
-    await db.run(
+    await tx.run(
       'UPDATE daily_budgets SET rollover_resolved = 1 WHERE date = ?',
       [prevDate]
     );
-    todayRow = await upsertBudgetRowTx(today, settings);
+    todayRow = await upsertBudgetRowTx(tx, today, settings);
     return {
       budget: todayRow,
       resolution: {
@@ -436,11 +491,12 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
   }
 
   async function buildSnapshotTx(
+    tx: SqliteExecutor,
     today: LocalDate,
     budget: DailyBudgetRow,
     resolution: RolloverResolution
   ): Promise<QuotaSnapshot> {
-    const spent = await computeDateSpendTx(today);
+    const spent = await computeDateSpendTx(tx, today);
     const metrics = computeQuotaMetrics(
       parseIdrAmount(budget.base_allocation),
       budget.carryover_amount,
@@ -455,6 +511,7 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
   }
 
   async function evaluateAlertLatchTx(
+    tx: SqliteExecutor,
     today: LocalDate,
     snapshot: QuotaSnapshot,
     settings: AppSettings
@@ -480,7 +537,7 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
       next20 !== settings.last_alert_date_20 ||
       next0 !== settings.last_alert_date_0
     ) {
-      await writeSettingsTx({
+      await writeSettingsTx(tx, {
         ...settings,
         last_alert_date_20: next20,
         last_alert_date_0: next0,
@@ -491,6 +548,7 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
   }
 
   async function rearmAlertLatchesTx(
+    tx: SqliteExecutor,
     today: LocalDate,
     snapshot: QuotaSnapshot,
     settings: AppSettings
@@ -509,7 +567,7 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
       next20 !== settings.last_alert_date_20 ||
       next0 !== settings.last_alert_date_0
     ) {
-      await writeSettingsTx({
+      await writeSettingsTx(tx, {
         ...settings,
         last_alert_date_20: next20,
         last_alert_date_0: next0,
@@ -520,14 +578,15 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
   return {
     async getQuotaSnapshot(now: Date = new Date()): Promise<QuotaSnapshot> {
       const today = toLocalDate(now);
-      return db.withTransaction(async () => {
-        const settings = await readSettingsTx();
+      return db.withTransaction(async (tx) => {
+        const settings = await readSettingsTx(tx);
         const { budget, resolution } = await ensureTodayAndRolloverTx(
+          tx,
           today,
           now.getTime(),
           settings
         );
-        return buildSnapshotTx(today, budget, resolution);
+        return buildSnapshotTx(tx, today, budget, resolution);
       });
     },
 
@@ -537,29 +596,39 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
     ): Promise<QuotaSnapshot> {
       const validAmount = parseIdrAmount(amount);
       const today = toLocalDate(now);
-      return db.withTransaction(async () => {
-        const settings = await readSettingsTx();
+      return db.withTransaction(async (tx) => {
+        const settings = await readSettingsTx(tx);
         const nextSettings: AppSettings = {
           ...settings,
           base_daily_allocation: validAmount,
+          onboarding_completed: true,
         };
-        await writeSettingsTx(nextSettings);
+        await writeSettingsTx(tx, nextSettings);
 
         const { budget, resolution } = await ensureTodayAndRolloverTx(
+          tx,
           today,
           now.getTime(),
           nextSettings
         );
-        await db.run(
-          'UPDATE daily_budgets SET base_allocation = ? WHERE date = ?',
-          [validAmount, today]
+        await tx.run(
+          `INSERT INTO daily_budgets
+             (date, base_allocation, carryover_amount, rollover_mode, rollover_resolved)
+           VALUES (?, ?, 0, ?, 0)
+           ON CONFLICT(date) DO UPDATE SET base_allocation = excluded.base_allocation`,
+          [today, validAmount, nextSettings.rollover_mode]
         );
         const updatedBudget: DailyBudgetRow = {
           ...budget,
           base_allocation: validAmount,
         };
-        const snapshot = await buildSnapshotTx(today, updatedBudget, resolution);
-        await rearmAlertLatchesTx(today, snapshot, nextSettings);
+        const snapshot = await buildSnapshotTx(
+          tx,
+          today,
+          updatedBudget,
+          resolution
+        );
+        await rearmAlertLatchesTx(tx, today, snapshot, nextSettings);
         return snapshot;
       });
     },
@@ -577,15 +646,16 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
       const id = asTransactionId(generateId());
       const trimmedNote = input.note?.trim() ? input.note.trim() : null;
 
-      return db.withTransaction(async () => {
-        const settings = await readSettingsTx();
+      return db.withTransaction(async (tx) => {
+        const settings = await readSettingsTx(tx);
         const { budget, resolution } = await ensureTodayAndRolloverTx(
+          tx,
           today,
           createdAtMs,
           settings
         );
 
-        await db.run(
+        await tx.run(
           `INSERT INTO transactions
              (id, amount, type, source_app, source_package, raw_payload, category, note, confirmed, budget_date, local_hour, created_at_ms)
            VALUES (?, ?, ?, 'MANUAL', NULL, NULL, ?, ?, 1, ?, ?, ?)`,
@@ -601,17 +671,17 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
           ]
         );
 
-        const row = await db.getFirst<TransactionRow>(
+        const row = await tx.getFirst<TransactionRow>(
           'SELECT * FROM transactions WHERE id = ?',
           [id]
         );
         if (!row) {
           throw new Error('Failed to load inserted manual transaction');
         }
-        const snapshot = await buildSnapshotTx(today, budget, resolution);
+        const snapshot = await buildSnapshotTx(tx, today, budget, resolution);
         const triggeredAlert =
           validType === 'expense'
-            ? await evaluateAlertLatchTx(today, snapshot, settings)
+            ? await evaluateAlertLatchTx(tx, today, snapshot, settings)
             : null;
 
         return {
@@ -622,14 +692,24 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
       });
     },
 
+    async getTransactionById(
+      id: TransactionId
+    ): Promise<LedgerTransaction | null> {
+      const row = await db.getFirst<TransactionRow>(
+        'SELECT * FROM transactions WHERE id = ?',
+        [id]
+      );
+      return row ? mapTransactionRow(row) : null;
+    },
+
     async updateTransaction(
       id: TransactionId,
       patch: UpdateTxPatch,
       now: Date = new Date()
     ) {
       const today = toLocalDate(now);
-      return db.withTransaction(async () => {
-        const existing = await db.getFirst<TransactionRow>(
+      return db.withTransaction(async (tx) => {
+        const existing = await tx.getFirst<TransactionRow>(
           'SELECT * FROM transactions WHERE id = ?',
           [id]
         );
@@ -654,24 +734,25 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
             ? patch.note?.trim() || null
             : existing.note;
 
-        await db.run(
+        await tx.run(
           `UPDATE transactions
            SET amount = ?, type = ?, category = ?, note = ?
            WHERE id = ?`,
           [nextAmount, nextType, nextCategory, nextNote, id]
         );
 
-        const settings = await readSettingsTx();
+        const settings = await readSettingsTx(tx);
         const { budget, resolution } = await ensureTodayAndRolloverTx(
+          tx,
           today,
           now.getTime(),
           settings
         );
-        const snapshot = await buildSnapshotTx(today, budget, resolution);
+        const snapshot = await buildSnapshotTx(tx, today, budget, resolution);
         const pastDayWarning = existing.budget_date !== today;
 
         if (!pastDayWarning) {
-          await rearmAlertLatchesTx(today, snapshot, settings);
+          await rearmAlertLatchesTx(tx, today, snapshot, settings);
         }
 
         return { snapshot, pastDayWarning };
@@ -680,8 +761,8 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
 
     async deleteTransaction(id: TransactionId, now: Date = new Date()) {
       const today = toLocalDate(now);
-      return db.withTransaction(async () => {
-        const existing = await db.getFirst<TransactionRow>(
+      return db.withTransaction(async (tx) => {
+        const existing = await tx.getFirst<TransactionRow>(
           'SELECT * FROM transactions WHERE id = ?',
           [id]
         );
@@ -689,19 +770,20 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
           throw new Error(`Transaction not found: ${id}`);
         }
 
-        await db.run('DELETE FROM transactions WHERE id = ?', [id]);
+        await tx.run('DELETE FROM transactions WHERE id = ?', [id]);
 
-        const settings = await readSettingsTx();
+        const settings = await readSettingsTx(tx);
         const { budget, resolution } = await ensureTodayAndRolloverTx(
+          tx,
           today,
           now.getTime(),
           settings
         );
-        const snapshot = await buildSnapshotTx(today, budget, resolution);
+        const snapshot = await buildSnapshotTx(tx, today, budget, resolution);
         const pastDayWarning = existing.budget_date !== today;
 
         if (!pastDayWarning) {
-          await rearmAlertLatchesTx(today, snapshot, settings);
+          await rearmAlertLatchesTx(tx, today, snapshot, settings);
         }
 
         return { snapshot, pastDayWarning };
@@ -716,42 +798,42 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
       const today = toLocalDate(now);
       const validSourceDate = parseLocalDate(sourceDate);
 
-      return db.withTransaction(async () => {
-        const settings = await readSettingsTx();
-        let todayRow = await upsertBudgetRowTx(today, settings);
-        const sourceRow = await db.getFirst<DailyBudgetRow>(
+      return db.withTransaction(async (tx) => {
+        const settings = await readSettingsTx(tx);
+        let todayRow = await upsertBudgetRowTx(tx, today, settings);
+        const sourceRow = await tx.getFirst<DailyBudgetRow>(
           `SELECT date, base_allocation, carryover_amount, rollover_mode, rollover_resolved
            FROM daily_budgets WHERE date = ?`,
           [validSourceDate]
         );
 
         if (!sourceRow || sourceRow.rollover_resolved === 1) {
-          return buildSnapshotTx(today, todayRow, { kind: 'none' });
+          return buildSnapshotTx(tx, today, todayRow, { kind: 'none' });
         }
 
-        const prevSpent = await computeDateSpendTx(validSourceDate);
+        const prevSpent = await computeDateSpendTx(tx, validSourceDate);
         const leftover = Math.max(
           0,
           sourceRow.base_allocation + sourceRow.carryover_amount - prevSpent
         );
 
-        await db.run(
+        await tx.run(
           'UPDATE daily_budgets SET rollover_resolved = 1 WHERE date <= ?',
           [validSourceDate]
         );
 
         if (leftover === 0) {
-          return buildSnapshotTx(today, todayRow, { kind: 'none' });
+          return buildSnapshotTx(tx, today, todayRow, { kind: 'none' });
         }
 
         if (choice === 'save') {
-          await db.run(
+          await tx.run(
             `INSERT OR IGNORE INTO savings_ledger
                (id, source_date, entry_type, amount, created_at_ms)
              VALUES (?, ?, 'rollover', ?, ?)`,
             [generateId(), validSourceDate, leftover, now.getTime()]
           );
-          return buildSnapshotTx(today, todayRow, {
+          return buildSnapshotTx(tx, today, todayRow, {
             kind: 'settled',
             sourceDate: validSourceDate,
             mode: 'save',
@@ -759,19 +841,21 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
           });
         }
 
-        await db.run(
+        await tx.run(
           `UPDATE daily_budgets
            SET carryover_amount = carryover_amount + ?
            WHERE date = ?`,
           [leftover, today]
         );
-        todayRow = await upsertBudgetRowTx(today, settings);
-        return buildSnapshotTx(today, todayRow, {
+        todayRow = await upsertBudgetRowTx(tx, today, settings);
+        const snapshot = await buildSnapshotTx(tx, today, todayRow, {
           kind: 'settled',
           sourceDate: validSourceDate,
           mode: 'accumulate',
           leftover,
         });
+        await rearmAlertLatchesTx(tx, today, snapshot, settings);
+        return snapshot;
       });
     },
 
@@ -789,13 +873,13 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
     },
 
     async getSettings(): Promise<AppSettings> {
-      return readSettingsTx();
+      return readSettingsTx(db);
     },
 
     async updateSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
-      return db.withTransaction(async () => {
-        const current = await readSettingsTx();
-        const merged: AppSettings = {
+      return db.withTransaction(async (tx) => {
+        const current = await readSettingsTx(tx);
+        const candidate = {
           ...current,
           ...patch,
           base_daily_allocation:
@@ -803,8 +887,9 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
               ? parseIdrAmount(patch.base_daily_allocation)
               : current.base_daily_allocation,
         };
-        await writeSettingsTx(merged);
-        return readSettingsTx();
+        const merged = AppSettingsSchema.parse(candidate) as AppSettings;
+        await writeSettingsTx(tx, merged);
+        return readSettingsTx(tx);
       });
     },
 
@@ -821,8 +906,8 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
       const id = asTransactionId(generateId());
       const trimmedNote = capture.note?.trim() ? capture.note.trim() : null;
 
-      return db.withTransaction(async () => {
-        const muted = await db.getFirst<{ package_name: string }>(
+      return db.withTransaction(async (tx) => {
+        const muted = await tx.getFirst<{ package_name: string }>(
           'SELECT package_name FROM muted_packages WHERE package_name = ?',
           [capture.sourcePackage]
         );
@@ -830,7 +915,7 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
           return { inserted: false, transaction: null, triggeredAlert: null };
         }
 
-        const duplicate = await db.getFirst<{ id: string }>(
+        const duplicate = await tx.getFirst<{ id: string }>(
           `SELECT id FROM transactions
            WHERE source_package = ? AND amount = ? AND ABS(created_at_ms - ?) <= 60000
            LIMIT 1`,
@@ -840,15 +925,15 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
           return { inserted: false, transaction: null, triggeredAlert: null };
         }
 
-        const settings = await readSettingsTx();
+        const settings = await readSettingsTx(tx);
         // Lazily create today's daily_budgets row without running full rollover from background capture.
-        const todayBudget = await upsertBudgetRowTx(today, settings);
+        const todayBudget = await upsertBudgetRowTx(tx, today, settings);
         const storedPayload = settings.store_raw_payload
           ? capture.rawPayload
           : null;
         const confirmedInt = capture.confirmed ? 1 : 0;
 
-        await db.run(
+        await tx.run(
           `INSERT INTO transactions
              (id, amount, type, source_app, source_package, raw_payload, category, note, confirmed, budget_date, local_hour, created_at_ms)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -868,7 +953,7 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
           ]
         );
 
-        const row = await db.getFirst<TransactionRow>(
+        const row = await tx.getFirst<TransactionRow>(
           'SELECT * FROM transactions WHERE id = ?',
           [id]
         );
@@ -878,10 +963,15 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
 
         let triggeredAlert: AlertThreshold | null = null;
         if (confirmedInt === 1 && validType === 'expense') {
-          const snapshot = await buildSnapshotTx(today, todayBudget, {
+          const snapshot = await buildSnapshotTx(tx, today, todayBudget, {
             kind: 'none',
           });
-          triggeredAlert = await evaluateAlertLatchTx(today, snapshot, settings);
+          triggeredAlert = await evaluateAlertLatchTx(
+            tx,
+            today,
+            snapshot,
+            settings
+          );
         }
 
         return {
@@ -905,10 +995,13 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
       id: TransactionId,
       action: PendingAction,
       now: Date = new Date()
-    ): Promise<QuotaSnapshot> {
+    ): Promise<{
+      readonly snapshot: QuotaSnapshot;
+      readonly triggeredAlert: AlertThreshold | null;
+    }> {
       const today = toLocalDate(now);
-      return db.withTransaction(async () => {
-        const existing = await db.getFirst<TransactionRow>(
+      return db.withTransaction(async (tx) => {
+        const existing = await tx.getFirst<TransactionRow>(
           'SELECT * FROM transactions WHERE id = ?',
           [id]
         );
@@ -916,8 +1009,9 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
           throw new Error(`Pending transaction not found: ${id}`);
         }
 
-        const settings = await readSettingsTx();
+        const settings = await readSettingsTx(tx);
         const { budget, resolution } = await ensureTodayAndRolloverTx(
+          tx,
           today,
           now.getTime(),
           settings
@@ -928,25 +1022,26 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
             action.targetDateMode === 'today_quota'
               ? today
               : existing.budget_date;
-          await db.run(
+          await tx.run(
             'UPDATE transactions SET confirmed = 1, budget_date = ? WHERE id = ?',
             [targetDate, id]
           );
-          const snapshot = await buildSnapshotTx(today, budget, resolution);
-          if (targetDate === today && existing.type === 'expense') {
-            await evaluateAlertLatchTx(today, snapshot, settings);
-          }
-          return snapshot;
+          const snapshot = await buildSnapshotTx(tx, today, budget, resolution);
+          const triggeredAlert =
+            targetDate === today && existing.type === 'expense'
+              ? await evaluateAlertLatchTx(tx, today, snapshot, settings)
+              : null;
+          return { snapshot, triggeredAlert };
         }
 
         if (action.kind === 'ignore') {
-          await db.run(
+          await tx.run(
             'UPDATE transactions SET confirmed = -1 WHERE id = ?',
             [id]
           );
-          const snapshot = await buildSnapshotTx(today, budget, resolution);
-          await rearmAlertLatchesTx(today, snapshot, settings);
-          return snapshot;
+          const snapshot = await buildSnapshotTx(tx, today, budget, resolution);
+          await rearmAlertLatchesTx(tx, today, snapshot, settings);
+          return { snapshot, triggeredAlert: null };
         }
 
         if (action.kind === 'edit_and_confirm') {
@@ -962,29 +1057,55 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
               ? today
               : existing.budget_date;
 
-          await db.run(
+          await tx.run(
             `UPDATE transactions
              SET amount = ?, type = ?, category = ?, confirmed = 1, budget_date = ?
              WHERE id = ?`,
             [validAmount, nextType, nextCategory, targetDate, id]
           );
-          const snapshot = await buildSnapshotTx(today, budget, resolution);
+          const snapshot = await buildSnapshotTx(tx, today, budget, resolution);
+          let triggeredAlert: AlertThreshold | null = null;
           if (targetDate === today && nextType === 'expense') {
-            await evaluateAlertLatchTx(today, snapshot, settings);
+            triggeredAlert = await evaluateAlertLatchTx(
+              tx,
+              today,
+              snapshot,
+              settings
+            );
           } else {
-            await rearmAlertLatchesTx(today, snapshot, settings);
+            await rearmAlertLatchesTx(tx, today, snapshot, settings);
           }
-          return snapshot;
+          return { snapshot, triggeredAlert };
         }
 
         const restoredDate = action.previousBudgetDate ?? existing.budget_date;
-        await db.run(
-          'UPDATE transactions SET confirmed = 0, budget_date = ? WHERE id = ?',
-          [restoredDate, id]
+        const restoredAmount =
+          action.previousAmount !== undefined
+            ? parseIdrAmount(action.previousAmount)
+            : existing.amount;
+        const restoredType =
+          action.previousType !== undefined
+            ? TransactionTypeSchema.parse(action.previousType)
+            : existing.type;
+        const restoredCategory =
+          action.previousCategory !== undefined
+            ? TransactionCategorySchema.parse(action.previousCategory)
+            : existing.category;
+        await tx.run(
+          `UPDATE transactions
+           SET confirmed = 0, budget_date = ?, amount = ?, type = ?, category = ?
+           WHERE id = ?`,
+          [
+            restoredDate,
+            restoredAmount,
+            restoredType,
+            restoredCategory,
+            id,
+          ]
         );
-        const snapshot = await buildSnapshotTx(today, budget, resolution);
-        await rearmAlertLatchesTx(today, snapshot, settings);
-        return snapshot;
+        const snapshot = await buildSnapshotTx(tx, today, budget, resolution);
+        await rearmAlertLatchesTx(tx, today, snapshot, settings);
+        return { snapshot, triggeredAlert: null };
       });
     },
 
@@ -1055,13 +1176,13 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
         validType === 'withdrawal' && validDelta > 0 ? -validDelta : validDelta;
       const today = toLocalDate(now);
 
-      return db.withTransaction(async () => {
-        await db.run(
+      return db.withTransaction(async (tx) => {
+        await tx.run(
           `INSERT INTO savings_ledger (id, source_date, entry_type, amount, created_at_ms)
            VALUES (?, ?, ?, ?, ?)`,
           [generateId(), today, validType, normalizedAmount, now.getTime()]
         );
-        const totalRow = await db.getFirst<{ total: number }>(
+        const totalRow = await tx.getFirst<{ total: number }>(
           'SELECT COALESCE(SUM(amount), 0) AS total FROM savings_ledger'
         );
         return totalRow?.total ?? 0;
@@ -1194,6 +1315,96 @@ export function createBudgetLedger(db: SqliteExecutor): BudgetLedger {
         page: safePage,
         pageSize: safeSize,
       };
+    },
+
+    async getSyncMetadata(): Promise<SyncMetadata> {
+      const row = await db.getFirst<SyncMetadata>(
+        'SELECT id, provider, last_synced_at, remote_file_id, schema_version FROM sync_metadata WHERE id = 1'
+      );
+      return (
+        row ?? {
+          id: 1,
+          provider: 'local_only',
+          last_synced_at: null,
+          remote_file_id: null,
+          schema_version: SCHEMA_VERSION,
+        }
+      );
+    },
+
+    async updateSyncMetadata(patch: SyncMetadataPatch): Promise<SyncMetadata> {
+      return db.withTransaction(async (tx) => {
+        const current = await tx.getFirst<SyncMetadata>(
+          'SELECT id, provider, last_synced_at, remote_file_id, schema_version FROM sync_metadata WHERE id = 1'
+        );
+        const nextProvider =
+          patch.provider !== undefined
+            ? patch.provider
+            : current?.provider ?? 'local_only';
+        const nextLastSynced =
+          patch.last_synced_at !== undefined
+            ? patch.last_synced_at
+            : current?.last_synced_at ?? null;
+        const nextRemoteFileId =
+          patch.remote_file_id !== undefined
+            ? patch.remote_file_id
+            : current?.remote_file_id ?? null;
+
+        await tx.run(
+          `INSERT INTO sync_metadata
+             (id, provider, last_synced_at, remote_file_id, schema_version)
+           VALUES (1, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             provider = excluded.provider,
+             last_synced_at = excluded.last_synced_at,
+             remote_file_id = excluded.remote_file_id,
+             schema_version = excluded.schema_version`,
+          [nextProvider, nextLastSynced, nextRemoteFileId, SCHEMA_VERSION]
+        );
+        const updated = await tx.getFirst<SyncMetadata>(
+          'SELECT id, provider, last_synced_at, remote_file_id, schema_version FROM sync_metadata WHERE id = 1'
+        );
+        if (!updated) {
+          throw new Error('Failed to load updated sync_metadata row');
+        }
+        return updated;
+      });
+    },
+
+    async exportEncryptedBackup(passphrase: string, now: Date = new Date()) {
+      return backupService.exportEncrypted(passphrase, now);
+    },
+
+    async restoreEncryptedBackup(
+      blob: Uint8Array,
+      passphrase: string,
+      now: Date = new Date()
+    ) {
+      return backupService.restoreEncrypted(blob, passphrase, now);
+    },
+
+    async syncRemoteRules(
+      manifestUrl: string,
+      fetchFn: FetchLike = globalThis.fetch.bind(globalThis)
+    ): Promise<RuleSyncResult> {
+      const etagRow = await db.getFirst<{ value: string }>(
+        "SELECT value FROM app_settings WHERE key = 'rules_etag'"
+      );
+      const result = await syncRulesFromRemote(
+        fetchFn,
+        db,
+        manifestUrl,
+        etagRow?.value ?? null,
+        cryptoBackend
+      );
+      if (result.status === 'updated' && result.etag) {
+        await db.run(
+          `INSERT INTO app_settings (key, value) VALUES ('rules_etag', ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+          [result.etag]
+        );
+      }
+      return result;
     },
   };
 }

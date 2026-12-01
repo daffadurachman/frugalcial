@@ -13,11 +13,15 @@ import AddTransactionScreen from '../add-transaction';
 import InsightsScreen from '../(tabs)/insights';
 import SettingsScreen from '../(tabs)/settings';
 
+const mockReplace = jest.fn();
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+
 jest.mock('expo-router', () => ({
   useRouter: () => ({
-    push: jest.fn(),
-    replace: jest.fn(),
-    back: jest.fn(),
+    push: mockPush,
+    replace: mockReplace,
+    back: mockBack,
   }),
   useLocalSearchParams: () => ({}),
   Stack: Object.assign(({ children }: { children: React.ReactNode }) => children, {
@@ -29,7 +33,7 @@ jest.mock('expo-router', () => ({
 }));
 
 describe('Expo Router screens SCR-01 through SCR-05', () => {
-  test('SCR-01 Onboarding sets preset Rp100.000 quota in 1 screen with save rollover default', async () => {
+  test('SCR-01 Onboarding sets preset Rp100.000 quota in 1 screen and preserves rollover_mode on later quota edits', async () => {
     const db = createNodeSqliteExecutor(':memory:');
     await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
     const onDone = jest.fn();
@@ -49,6 +53,35 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
     const snap = await ledger.getQuotaSnapshot();
     expect(snap.baseAllocation).toBe(100_000);
     expect(snap.rolloverMode).toBe('save');
+    expect((await ledger.getSettings()).onboarding_completed).toBe(true);
+
+    // Editing quota via Atur Kuota after onboarding preserves accumulate rollover policy.
+    await ledger.updateSettings({ rollover_mode: 'accumulate' });
+    const secondOnDone = jest.fn();
+    const editView = await render(
+      <LedgerProvider testDb={db}>
+        <OnboardingScreen onComplete={secondOnDone} />
+      </LedgerProvider>
+    );
+    await waitFor(() => expect(editView.getByText('Rp150rb')).toBeTruthy());
+    await fireEvent.press(editView.getByText('Rp150rb'));
+    await fireEvent.press(editView.getByText('Mulai Pantau Kuota'));
+    await waitFor(() => expect(secondOnDone).toHaveBeenCalledTimes(1));
+    expect((await ledger.getSettings()).rollover_mode).toBe('accumulate');
+  });
+
+  test('fresh install Home redirects to /onboarding when onboarding_completed is false', async () => {
+    mockReplace.mockClear();
+    const db = createNodeSqliteExecutor(':memory:');
+    await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
+
+    await render(
+      <LedgerProvider testDb={db}>
+        <HomeScreen />
+      </LedgerProvider>
+    );
+
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/onboarding'));
   });
 
   test('SCR-02 Home caps pending cards to 2 + expander, shows Android 13+ guide & non-blocking ask banner, and triggers 5s Undo', async () => {
@@ -108,6 +141,30 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
     const confirmButtons = getAllByText('Confirm');
     await fireEvent.press(confirmButtons[0]!);
     await waitFor(() => expect(getByText('Undo')).toBeTruthy());
+
+    // Also test cross-day pending capture choice ("Masuk kuota hari ini" vs "Catat di YYYY-MM-DD").
+    const crossDayPending = await ledger.insertCapturedNotification(
+      {
+        amount: parseIdrAmount(12_000),
+        type: 'expense',
+        sourceApp: 'CrossDayBank',
+        sourcePackage: asPackageName('com.cross.day'),
+        rawPayload: 'QRIS Rp12.000',
+        category: 'jajan',
+        confirmed: false,
+      },
+      new Date(Date.now() - 86_400_000)
+    );
+    expect(crossDayPending.inserted).toBe(true);
+    const crossView = await render(
+      <LedgerProvider testDb={db}>
+        <HomeScreen />
+      </LedgerProvider>
+    );
+    await waitFor(() => expect(crossView.getByText('+1 pending')).toBeTruthy());
+    await fireEvent.press(crossView.getByText('+1 pending'));
+    await waitFor(() => expect(crossView.getByText('CrossDayBank')).toBeTruthy());
+    await fireEvent.press(crossView.getByText(/Catat di /));
   });
 
   test('SCR-03 Quick Add records Rp15.000 cash expense in <=3 steps', async () => {
@@ -141,7 +198,7 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
       yesterday
     );
 
-    const { getByText } = await render(
+    const { getByText, getAllByPlaceholderText } = await render(
       <LedgerProvider testDb={db}>
         <InsightsScreen />
       </LedgerProvider>
@@ -150,6 +207,18 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
     await waitFor(() => expect(getByText('Rp60.000')).toBeTruthy());
     await fireEvent.press(getByText('Tarik -Rp10rb'));
     await waitFor(() => expect(getByText('Rp50.000')).toBeTruthy());
+
+    // Guard against withdrawing more than current Safe Savings balance (e.g. 100k > 50k).
+    const amountInput = getByText('Rp50.000');
+    expect(amountInput).toBeTruthy();
+    await fireEvent.changeText(
+      getAllByPlaceholderText('Nominal IDR')[0]!,
+      '100000'
+    );
+    await fireEvent.press(getByText('Tarik'));
+    await waitFor(() =>
+      expect(getByText(/Saldo Safe Savings tidak cukup/)).toBeTruthy()
+    );
   });
 
   test('SCR-05 Settings defaults auto-deduct OFF and exposes Saweria, Ko-fi, and GitHub links', async () => {
@@ -168,6 +237,10 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
     const toggle = getByTestId('auto-deduct-switch');
     expect(toggle.props.value).toBe(false);
 
+    // Local .frugalcial export & restore UI controls must exist
+    expect(getByText('Ekspor .frugalcial')).toBeTruthy();
+    expect(getByText('Pulihkan .frugalcial')).toBeTruthy();
+    expect(getByText('Status Listener Android')).toBeTruthy();
     expect(getByText('Saweria')).toBeTruthy();
     expect(getByText('Ko-fi')).toBeTruthy();
     expect(getByText('GitHub Issues')).toBeTruthy();

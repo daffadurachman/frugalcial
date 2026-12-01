@@ -1,6 +1,7 @@
 import type { SqliteExecutor } from '../db/sqlitePort';
 import { SCHEMA_VERSION } from '../db/schema';
 import { BackupSnapshotV1Schema, type BackupSnapshotV1 } from '../domain/schemas';
+import { validateRegexSafety } from '../parser/redosValidator';
 import {
   decryptBackupSnapshot,
   encryptBackupSnapshot,
@@ -28,26 +29,29 @@ export function createBackupService(
   db: SqliteExecutor,
   cryptoBackend?: CryptoBackend
 ): BackupService {
-  async function readSnapshotTx(now: Date): Promise<BackupSnapshotV1> {
-    const dailyBudgets = await db.getAll<BackupSnapshotV1['daily_budgets'][number]>(
+  async function readSnapshotTx(
+    tx: SqliteExecutor,
+    now: Date
+  ): Promise<BackupSnapshotV1> {
+    const dailyBudgets = await tx.getAll<BackupSnapshotV1['daily_budgets'][number]>(
       'SELECT date, base_allocation, carryover_amount, rollover_mode, rollover_resolved FROM daily_budgets ORDER BY date ASC'
     );
-    const transactions = await db.getAll<BackupSnapshotV1['transactions'][number]>(
+    const transactions = await tx.getAll<BackupSnapshotV1['transactions'][number]>(
       'SELECT id, amount, type, source_app, source_package, raw_payload, category, note, confirmed, budget_date, local_hour, created_at_ms FROM transactions ORDER BY created_at_ms ASC'
     );
-    const parserRules = await db.getAll<BackupSnapshotV1['parser_rules'][number]>(
+    const parserRules = await tx.getAll<BackupSnapshotV1['parser_rules'][number]>(
       'SELECT rule_id, package_name, display_name, tx_type, regex_pattern, ignore_pattern, is_active, rule_version FROM parser_rules ORDER BY rule_id ASC'
     );
-    const mutedPackages = await db.getAll<BackupSnapshotV1['muted_packages'][number]>(
+    const mutedPackages = await tx.getAll<BackupSnapshotV1['muted_packages'][number]>(
       'SELECT package_name, muted_at FROM muted_packages ORDER BY package_name ASC'
     );
-    const savingsLedger = await db.getAll<BackupSnapshotV1['savings_ledger'][number]>(
+    const savingsLedger = await tx.getAll<BackupSnapshotV1['savings_ledger'][number]>(
       'SELECT id, source_date, entry_type, amount, created_at_ms FROM savings_ledger ORDER BY created_at_ms ASC'
     );
-    const appSettings = await db.getAll<BackupSnapshotV1['app_settings'][number]>(
+    const appSettings = await tx.getAll<BackupSnapshotV1['app_settings'][number]>(
       'SELECT key, value FROM app_settings ORDER BY key ASC'
     );
-    const syncMetadata = await db.getFirst<NonNullable<BackupSnapshotV1['sync_metadata']>>(
+    const syncMetadata = await tx.getFirst<NonNullable<BackupSnapshotV1['sync_metadata']>>(
       'SELECT id, provider, last_synced_at, remote_file_id, schema_version FROM sync_metadata WHERE id = 1'
     );
 
@@ -67,11 +71,11 @@ export function createBackupService(
 
   return {
     async exportSnapshot(now: Date = new Date()): Promise<BackupSnapshotV1> {
-      return db.withTransaction(() => readSnapshotTx(now));
+      return db.withTransaction((tx) => readSnapshotTx(tx, now));
     },
 
     async exportEncrypted(passphrase: string, now: Date = new Date()) {
-      const snapshot = await db.withTransaction(() => readSnapshotTx(now));
+      const snapshot = await db.withTransaction((tx) => readSnapshotTx(tx, now));
       const blob = await encryptBackupSnapshot(snapshot, passphrase, cryptoBackend);
       return { blob, snapshot };
     },
@@ -81,7 +85,7 @@ export function createBackupService(
       passphrase: string,
       now: Date = new Date()
     ) {
-      // Decrypt and validate Zod schema + schema_version BEFORE mutating local SQLite.
+      // Decrypt and validate Zod schema, schema_version, and rule ReDoS safety BEFORE mutating local SQLite.
       const snapshot = await decryptBackupSnapshot(blob, passphrase, cryptoBackend);
       if (snapshot.schema_version > SCHEMA_VERSION) {
         throw new Error(
@@ -89,19 +93,36 @@ export function createBackupService(
         );
       }
 
-      return db.withTransaction(async () => {
-        const preRestoreFallback = await readSnapshotTx(now);
+      for (const rule of snapshot.parser_rules) {
+        const patternCheck = validateRegexSafety(rule.regex_pattern);
+        if (!patternCheck.safe) {
+          throw new Error(
+            `Unsafe regex rejected in backup rule ${rule.rule_id}: ${patternCheck.reason}`
+          );
+        }
+        if (rule.ignore_pattern) {
+          const ignoreCheck = validateRegexSafety(rule.ignore_pattern);
+          if (!ignoreCheck.safe) {
+            throw new Error(
+              `Unsafe ignore_pattern rejected in backup rule ${rule.rule_id}: ${ignoreCheck.reason}`
+            );
+          }
+        }
+      }
 
-        await db.run('DELETE FROM transactions');
-        await db.run('DELETE FROM daily_budgets');
-        await db.run('DELETE FROM parser_rules');
-        await db.run('DELETE FROM muted_packages');
-        await db.run('DELETE FROM savings_ledger');
-        await db.run('DELETE FROM app_settings');
-        await db.run('DELETE FROM sync_metadata');
+      return db.withTransaction(async (tx) => {
+        const preRestoreFallback = await readSnapshotTx(tx, now);
+
+        await tx.run('DELETE FROM transactions');
+        await tx.run('DELETE FROM daily_budgets');
+        await tx.run('DELETE FROM parser_rules');
+        await tx.run('DELETE FROM muted_packages');
+        await tx.run('DELETE FROM savings_ledger');
+        await tx.run('DELETE FROM app_settings');
+        await tx.run('DELETE FROM sync_metadata');
 
         for (const row of snapshot.daily_budgets) {
-          await db.run(
+          await tx.run(
             `INSERT INTO daily_budgets
                (date, base_allocation, carryover_amount, rollover_mode, rollover_resolved)
              VALUES (?, ?, ?, ?, ?)`,
@@ -116,7 +137,7 @@ export function createBackupService(
         }
 
         for (const row of snapshot.transactions) {
-          await db.run(
+          await tx.run(
             `INSERT INTO transactions
                (id, amount, type, source_app, source_package, raw_payload, category, note, confirmed, budget_date, local_hour, created_at_ms)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -138,7 +159,7 @@ export function createBackupService(
         }
 
         for (const row of snapshot.parser_rules) {
-          await db.run(
+          await tx.run(
             `INSERT INTO parser_rules
                (rule_id, package_name, display_name, tx_type, regex_pattern, ignore_pattern, is_active, rule_version)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -156,14 +177,14 @@ export function createBackupService(
         }
 
         for (const row of snapshot.muted_packages) {
-          await db.run(
+          await tx.run(
             'INSERT INTO muted_packages (package_name, muted_at) VALUES (?, ?)',
             [row.package_name, row.muted_at]
           );
         }
 
         for (const row of snapshot.savings_ledger) {
-          await db.run(
+          await tx.run(
             `INSERT INTO savings_ledger
                (id, source_date, entry_type, amount, created_at_ms)
              VALUES (?, ?, ?, ?, ?)`,
@@ -178,14 +199,14 @@ export function createBackupService(
         }
 
         for (const row of snapshot.app_settings) {
-          await db.run(
+          await tx.run(
             'INSERT INTO app_settings (key, value) VALUES (?, ?)',
             [row.key, row.value]
           );
         }
 
         if (snapshot.sync_metadata) {
-          await db.run(
+          await tx.run(
             `INSERT INTO sync_metadata
                (id, provider, last_synced_at, remote_file_id, schema_version)
              VALUES (1, ?, ?, ?, ?)`,
@@ -197,7 +218,7 @@ export function createBackupService(
             ]
           );
         } else {
-          await db.run(
+          await tx.run(
             `INSERT INTO sync_metadata
                (id, provider, last_synced_at, remote_file_id, schema_version)
              VALUES (1, 'local_only', NULL, NULL, ?)`,

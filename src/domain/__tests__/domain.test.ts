@@ -61,6 +61,7 @@ describe('Runtime Zod boundary schemas', () => {
       compact_mode: false,
       alerts_enabled: true,
       store_raw_payload: false,
+      onboarding_completed: false,
       last_alert_date_20: null,
       last_alert_date_0: null,
     });
@@ -73,6 +74,7 @@ describe('Runtime Zod boundary schemas', () => {
       compact_mode: 'true',
       alerts_enabled: 'false',
       store_raw_payload: 'true',
+      onboarding_completed: 'true',
       last_alert_date_20: '2026-12-01',
       last_alert_date_0: '',
     });
@@ -84,6 +86,7 @@ describe('Runtime Zod boundary schemas', () => {
     expect(parsed.compact_mode).toBe(true);
     expect(parsed.alerts_enabled).toBe(false);
     expect(parsed.store_raw_payload).toBe(true);
+    expect(parsed.onboarding_completed).toBe(true);
     expect(parsed.last_alert_date_20).toBe('2026-12-01');
     expect(parsed.last_alert_date_0).toBeNull();
   });

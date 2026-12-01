@@ -16,12 +16,16 @@ export interface ConfirmationCardProps {
   readonly todayDate: LocalDate;
   readonly viewportWidth: number;
   readonly effectiveFontScale: number;
-  readonly onConfirm: (tx: NotificationTransaction) => void;
+  readonly onConfirm: (
+    tx: NotificationTransaction,
+    targetDateMode?: 'today_quota' | 'original_date'
+  ) => void;
   readonly onIgnore: (tx: NotificationTransaction) => void;
   readonly onEditConfirm: (
     tx: NotificationTransaction,
     amount: IdrAmount,
-    txType: TransactionType
+    txType: TransactionType,
+    targetDateMode?: 'today_quota' | 'original_date'
   ) => void;
   readonly onMutePackage: (packageName: PackageName) => void;
 }
@@ -177,7 +181,9 @@ export function ConfirmationCard({
           ]}
         >
           <Pressable
-            onPress={() => onConfirm(transaction)}
+            onPress={() =>
+              onConfirm(transaction, isCrossDay ? 'today_quota' : undefined)
+            }
             style={[styles.confirmBtn, !stackActions && styles.flexBtn]}
             accessibilityRole="button"
           >
@@ -187,9 +193,26 @@ export function ConfirmationCard({
                 { fontSize: scaledFont(14, effectiveFontScale) },
               ]}
             >
-              Confirm
+              {isCrossDay ? 'Masuk kuota hari ini' : 'Confirm'}
             </Text>
           </Pressable>
+
+          {isCrossDay ? (
+            <Pressable
+              onPress={() => onConfirm(transaction, 'original_date')}
+              style={[styles.ignoreBtn, !stackActions && styles.flexBtn]}
+              accessibilityRole="button"
+            >
+              <Text
+                style={[
+                  styles.ignoreText,
+                  { fontSize: scaledFont(13, effectiveFontScale) },
+                ]}
+              >
+                {`Catat di ${transaction.budgetDate}`}
+              </Text>
+            </Pressable>
+          ) : null}
 
           <Pressable
             onPress={() => onIgnore(transaction)}

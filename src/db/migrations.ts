@@ -29,15 +29,27 @@ export async function migrateDatabase(
   );
   const currentVersion = versionRow?.user_version ?? 0;
 
-  await db.withTransaction(async () => {
+  if (currentVersion >= SCHEMA_VERSION) {
+    const syncRow = await db.getFirst<{ id: number }>(
+      'SELECT id FROM sync_metadata WHERE id = 1'
+    );
+    const rulesRow = seedDefaultRules
+      ? await db.getFirst<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM parser_rules')
+      : { cnt: 1 };
+    if (syncRow !== null && (rulesRow?.cnt ?? 0) > 0) {
+      return;
+    }
+  }
+
+  await db.withTransaction(async (tx) => {
     if (currentVersion < SCHEMA_VERSION) {
-      await db.exec(SQLITE_V1_1_DDL);
-      await db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+      await tx.exec(SQLITE_V1_1_DDL);
+      await tx.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     } else {
-      await db.exec(SQLITE_V1_1_DDL);
+      await tx.exec(SQLITE_V1_1_DDL);
     }
 
-    await db.run(
+    await tx.run(
       `INSERT OR IGNORE INTO sync_metadata (id, provider, last_synced_at, remote_file_id, schema_version)
        VALUES (1, 'local_only', NULL, NULL, ?)`,
       [SCHEMA_VERSION]
@@ -45,7 +57,7 @@ export async function migrateDatabase(
 
     if (seedDefaultRules) {
       for (const rule of DEFAULT_SEED_RULES) {
-        await db.run(
+        await tx.run(
           `INSERT OR IGNORE INTO parser_rules
             (rule_id, package_name, display_name, tx_type, regex_pattern, ignore_pattern, is_active, rule_version)
            VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,

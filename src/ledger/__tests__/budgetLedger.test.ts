@@ -257,5 +257,40 @@ describe('BudgetLedger manual logging, rollover, and alert latches', () => {
     expect(edit.pastDayWarning).toBe(true);
     expect(edit.snapshot.date).toBe('2026-12-02');
     expect(edit.snapshot.spent).toBe(0);
+    expect((await ledger.getTransactionById(tx.transaction.id))?.amount).toBe(40_000);
+  });
+
+  test('validates updateSettings via Zod, re-arms alert latches on ask->accumulate, and persists quota under clock skew', async () => {
+    const ledger = await setupLedger();
+    await expect(
+      ledger.updateSettings({ rollover_mode: 'borrow' as never })
+    ).rejects.toThrow();
+
+    const day1 = new Date(2026, 11, 1, 12, 0, 0);
+    const day2 = new Date(2026, 11, 2, 12, 0, 0);
+    const day1Skew = new Date(2026, 11, 1, 16, 0, 0);
+
+    await ledger.updateSettings({ rollover_mode: 'ask' });
+    await ledger.setBaseQuota(parseIdrAmount(100_000), day1);
+    await ledger.recordManualTransaction(
+      { amount: parseIdrAmount(50_000), type: 'expense', category: 'makan' },
+      day1
+    );
+
+    // Spend 90k on day2 triggering low_20 latch before resolving 50k ask carryover.
+    const lowRes = await ledger.recordManualTransaction(
+      { amount: parseIdrAmount(90_000), type: 'expense', category: 'jajan' },
+      day2
+    );
+    expect(lowRes.triggeredAlert).toBe('low_20');
+
+    await ledger.resolveAskRollover(parseLocalDate('2026-12-01'), 'accumulate', day2);
+    // Remaining is now 60k / 150k = 40% (>20%), so low_20 latch must re-arm for day2.
+    expect((await ledger.getSettings()).last_alert_date_20).toBeNull();
+
+    // Base quota update during clock skew persists into settings.
+    const skewed = await ledger.setBaseQuota(parseIdrAmount(125_000), day1Skew);
+    expect(skewed.baseAllocation).toBe(125_000);
+    expect((await ledger.getSettings()).base_daily_allocation).toBe(125_000);
   });
 });

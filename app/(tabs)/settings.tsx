@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Linking,
   Platform,
@@ -12,13 +12,21 @@ import {
   View,
 } from 'react-native';
 import type { FontScaleMode, RolloverPolicy } from '../../src/domain/types';
+import { toLocalDate } from '../../src/domain/dates';
 import { formatIdr, parseIdrAmount } from '../../src/domain/idr';
 import {
   buildOAuthRedirectUrl,
   createDriveSyncClient,
   parseOAuthRedirectFragment,
 } from '../../src/backup/driveClient';
-import { syncRulesFromRemote } from '../../src/parser/ruleSyncClient';
+import {
+  exportBackupFile,
+  pickBackupFile,
+} from '../../src/backup/localFileTransfer';
+import {
+  loadAndroidBridgeState,
+  type AndroidBridge,
+} from '../../src/native/androidBridge';
 import { useLedger } from '../../src/ui/LedgerProvider';
 import {
   computeEffectiveFontScale,
@@ -32,19 +40,32 @@ const RULES_JSON_URL =
 const SAWERIA_URL = 'https://saweria.co/frugalcial';
 const KOFI_URL = 'https://ko-fi.com/frugalcial';
 const GITHUB_ISSUES_URL = 'https://github.com/frugalcial/frugalcial/issues/new';
+const OAUTH_STATE_STORAGE_KEY = 'frugalcial_oauth_state';
+
+function generateOAuthState(): string {
+  const webCrypto = globalThis.crypto;
+  if (webCrypto && typeof webCrypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    webCrypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return `frug_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+}
 
 export default function SettingsScreen() {
   const { fontScale: osScale } = useWindowDimensions();
   const {
     isReady,
-    db,
-    backupService,
     settings,
+    syncMetadata,
     mutedPackages,
     updateSettings,
     setBaseQuota,
     unmutePackage,
-    refresh,
+    exportEncryptedBackup,
+    restoreEncryptedBackup,
+    syncRemoteRules,
+    updateSyncMetadata,
   } = useLedger();
 
   const [quotaDraft, setQuotaDraft] = useState('');
@@ -52,14 +73,59 @@ export default function SettingsScreen() {
   const [driveClientId, setDriveClientId] = useState('');
   const [driveToken, setDriveToken] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [androidBridge, setAndroidBridge] = useState<AndroidBridge | null>(null);
+  const oauthStateRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    const parsed = parseOAuthRedirectFragment(window.location.hash);
-    if (parsed?.accessToken) {
+    if (settings) {
+      setQuotaDraft(String(settings.base_daily_allocation));
+    }
+  }, [settings]);
+
+  useEffect(() => {
+    void loadAndroidBridgeState().then(setAndroidBridge);
+  }, []);
+
+  useEffect(() => {
+    const consumeOAuthHash = (fragment: string) => {
+      const parsed = parseOAuthRedirectFragment(fragment);
+      if (!parsed?.accessToken) return;
+      const expected =
+        Platform.OS === 'web' && typeof sessionStorage !== 'undefined'
+          ? sessionStorage.getItem(OAUTH_STATE_STORAGE_KEY)
+          : oauthStateRef.current;
+      if (Platform.OS === 'web' && typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(OAUTH_STATE_STORAGE_KEY);
+      }
+      oauthStateRef.current = null;
+      if (!expected || parsed.state !== expected) {
+        setStatusMessage('Verifikasi state OAuth gagal. Ulangi koneksi Google Drive.');
+        return;
+      }
       setDriveToken(parsed.accessToken);
       setStatusMessage('Sesi Google Drive aktif. Pilih Unggah atau Pulihkan dari Cloud.');
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.hash) {
+      consumeOAuthHash(window.location.hash);
+      try {
+        window.history.replaceState(
+          null,
+          '',
+          window.location.pathname + window.location.search
+        );
+      } catch {
+        // Ignore restricted history API contexts.
+      }
     }
+
+    const sub = Linking.addEventListener?.('url', ({ url }) => {
+      const hashIdx = url.indexOf('#');
+      if (hashIdx >= 0) {
+        consumeOAuthHash(url.slice(hashIdx));
+      }
+    });
+    return () => sub?.remove?.();
   }, []);
 
   if (!isReady || !settings) {
@@ -73,7 +139,7 @@ export default function SettingsScreen() {
   const effectiveScale = computeEffectiveFontScale(osScale, settings.font_scale);
 
   async function handleSaveQuota() {
-    const val = Number((quotaDraft || String(settings!.base_daily_allocation)).replace(/\D/g, ''));
+    const val = Number(quotaDraft.replace(/\D/g, ''));
     try {
       const valid = parseIdrAmount(val);
       await setBaseQuota(valid);
@@ -84,17 +150,37 @@ export default function SettingsScreen() {
   }
 
   async function handleExportBackup() {
-    if (!backupService || !passphrase) {
+    if (!passphrase) {
       setStatusMessage('Masukkan passphrase sebelum ekspor .frugalcial.');
       return;
     }
     try {
-      const { blob } = await backupService.exportEncrypted(passphrase);
-      setStatusMessage(
-        `Snapshot terenkripsi (${blob.byteLength} bytes) siap disimpan. Simpan passphrase baik-baik.`
-      );
+      const { blob } = await exportEncryptedBackup(passphrase);
+      const filename = `frugalcial-${toLocalDate(new Date())}.frugalcial`;
+      const result = await exportBackupFile(blob, filename);
+      setStatusMessage(result.detail);
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Gagal ekspor backup.');
+    }
+  }
+
+  async function handleRestoreLocalBackup() {
+    if (!passphrase) {
+      setStatusMessage('Masukkan passphrase sebelum memulihkan file .frugalcial.');
+      return;
+    }
+    try {
+      const bytes = await pickBackupFile();
+      if (!bytes) {
+        setStatusMessage('Pemulihan lokal dibatalkan atau file tidak tersedia.');
+        return;
+      }
+      const res = await restoreEncryptedBackup(bytes, passphrase);
+      setStatusMessage(
+        `Dipulihkan (${res.restored.transactions.length} transaksi). Snapshot fallback lama tersedia (${res.preRestoreFallback.transactions.length} transaksi).`
+      );
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : 'Gagal memulihkan file.');
     }
   }
 
@@ -103,6 +189,11 @@ export default function SettingsScreen() {
       setStatusMessage('Masukkan Google OAuth Client ID Anda (mode bypass/fork).');
       return;
     }
+    const stateNonce = generateOAuthState();
+    oauthStateRef.current = stateNonce;
+    if (Platform.OS === 'web' && typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(OAUTH_STATE_STORAGE_KEY, stateNonce);
+    }
     const redirectUri =
       Platform.OS === 'web' && typeof window !== 'undefined'
         ? `${window.location.origin}/settings`
@@ -110,7 +201,7 @@ export default function SettingsScreen() {
     const url = buildOAuthRedirectUrl({
       clientId: driveClientId.trim(),
       redirectUri,
-      state: 'frugalcial_drive_sync',
+      state: stateNonce,
     });
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       window.location.assign(url);
@@ -120,19 +211,24 @@ export default function SettingsScreen() {
   }
 
   async function handleDrivePush() {
-    if (!backupService || !driveToken || !passphrase) {
+    if (!driveToken || !passphrase) {
       setStatusMessage('Pastikan sesi Google Drive aktif dan passphrase terisi.');
       return;
     }
     try {
       const client = createDriveSyncClient();
       const existing = await client.findLatestBackupFile(driveToken);
-      const { blob } = await backupService.exportEncrypted(passphrase);
+      const { blob } = await exportEncryptedBackup(passphrase);
       const uploaded = await client.uploadEncryptedBackup(
         driveToken,
         blob,
         existing?.fileId ?? null
       );
+      await updateSyncMetadata({
+        provider: 'google_drive',
+        last_synced_at: new Date().toISOString(),
+        remote_file_id: uploaded.fileId,
+      });
       setStatusMessage(
         `Backup terenkripsi tersimpan ke appDataFolder (${uploaded.fileId}).`
       );
@@ -142,7 +238,7 @@ export default function SettingsScreen() {
   }
 
   async function handleDrivePullReplace() {
-    if (!backupService || !driveToken || !passphrase) {
+    if (!driveToken || !passphrase) {
       setStatusMessage('Pastikan sesi Google Drive aktif dan passphrase terisi.');
       return;
     }
@@ -154,19 +250,23 @@ export default function SettingsScreen() {
         return;
       }
       const blob = await client.downloadEncryptedBackup(driveToken, existing.fileId);
-      await backupService.restoreEncrypted(blob, passphrase);
-      await refresh();
-      setStatusMessage('Data lokal diganti atomik dari backup Google Drive.');
+      const res = await restoreEncryptedBackup(blob, passphrase);
+      await updateSyncMetadata({
+        provider: 'google_drive',
+        last_synced_at: new Date().toISOString(),
+        remote_file_id: existing.fileId,
+      });
+      setStatusMessage(
+        `Data lokal diganti atomik (${res.restored.transactions.length} transaksi dipulihkan; ${res.preRestoreFallback.transactions.length} transaksi lama dicadangkan di memori).`
+      );
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Gagal pulihkan dari Drive.');
     }
   }
 
   async function handleSyncRules() {
-    if (!db) return;
     try {
-      const res = await syncRulesFromRemote(fetch, db, RULES_JSON_URL);
-      await refresh();
+      const res = await syncRemoteRules(RULES_JSON_URL);
       setStatusMessage(
         res.status === 'not_modified'
           ? 'Aturan bank sudah versi terbaru.'
@@ -185,7 +285,7 @@ export default function SettingsScreen() {
             Kuota & Rollover
           </Text>
           <TextInput
-            value={quotaDraft || String(settings.base_daily_allocation)}
+            value={quotaDraft}
             onChangeText={(t) => setQuotaDraft(t.replace(/\D/g, ''))}
             keyboardType="number-pad"
             style={[styles.input, TABULAR_NUMS]}
@@ -217,6 +317,33 @@ export default function SettingsScreen() {
               )
             )}
           </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={[styles.cardTitle, { fontSize: scaledFont(15, effectiveScale) }]}>
+            Status Listener Android
+          </Text>
+          <Text style={styles.muted}>
+            {androidBridge?.isSupported
+              ? `Izin akses: ${androidBridge.isAccessEnabled ? 'Aktif' : 'Nonaktif'} • Service: ${androidBridge.isListenerConnected ? 'Terhubung' : 'Terputus'}`
+              : 'Mode Web/Desktop — penangkapan notifikasi berjalan otomatis di aplikasi Android.'}
+          </Text>
+          {androidBridge?.isSupported ? (
+            <View style={styles.row}>
+              <Pressable
+                onPress={() => void androidBridge.requestRebindListener()}
+                style={styles.pill}
+              >
+                <Text style={styles.pillText}>Sambung Ulang</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void androidBridge.openNotificationAccessSettings()}
+                style={styles.pill}
+              >
+                <Text style={styles.pillText}>Notification Access</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.card}>
@@ -315,6 +442,11 @@ export default function SettingsScreen() {
           <Text style={styles.muted}>
             Zero-knowledge E2EE: jika passphrase hilang, data tidak dapat dipulihkan.
           </Text>
+          {syncMetadata?.last_synced_at ? (
+            <Text style={styles.muted}>
+              {`Terakhir sinkron (${syncMetadata.provider ?? 'local'}): ${syncMetadata.last_synced_at}`}
+            </Text>
+          ) : null}
           <TextInput
             value={passphrase}
             onChangeText={setPassphrase}
@@ -322,12 +454,20 @@ export default function SettingsScreen() {
             placeholder="Passphrase enkripsi"
             style={styles.input}
           />
-          <Pressable
-            onPress={() => void handleExportBackup()}
-            style={styles.secondaryBtn}
-          >
-            <Text style={styles.secondaryBtnText}>Buat Snapshot Terenkripsi</Text>
-          </Pressable>
+          <View style={styles.row}>
+            <Pressable
+              onPress={() => void handleExportBackup()}
+              style={styles.pill}
+            >
+              <Text style={styles.pillText}>Ekspor .frugalcial</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => void handleRestoreLocalBackup()}
+              style={styles.pill}
+            >
+              <Text style={styles.pillText}>Pulihkan .frugalcial</Text>
+            </Pressable>
+          </View>
           <TextInput
             value={driveClientId}
             onChangeText={setDriveClientId}

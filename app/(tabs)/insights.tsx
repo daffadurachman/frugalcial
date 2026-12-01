@@ -5,14 +5,21 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useRouter } from 'expo-router';
 import { SpendingPeakChart, type ChartBarDatum } from '../../src/components/SpendingPeakChart';
 import { TransactionRow } from '../../src/components/TransactionRow';
 import { parseLocalDate, parseLocalHour } from '../../src/domain/dates';
-import { formatIdr, parseSignedIdrDelta } from '../../src/domain/idr';
+import {
+  formatIdr,
+  parseIdrAmount,
+  parseSignedIdrDelta,
+} from '../../src/domain/idr';
 import type { LedgerTransaction } from '../../src/domain/types';
+import type { BucketFilter } from '../../src/ledger/budgetLedger';
 import { useLedger } from '../../src/ui/LedgerProvider';
 import {
   computeEffectiveFontScale,
@@ -23,23 +30,32 @@ import { COLORS, RADIUS, SPACING, TABULAR_NUMS } from '../../src/ui/theme';
 
 type ChartMode = '7d' | '30d' | 'hours';
 
+interface DrillDownState {
+  readonly filter: BucketFilter;
+  readonly label: string;
+  readonly page: number;
+  readonly totalCount: number;
+  readonly items: readonly LedgerTransaction[];
+}
+
 export default function InsightsScreen() {
+  const router = useRouter();
   const { fontScale: osScale } = useWindowDimensions();
   const {
     isReady,
-    ledger,
     settings,
     insights,
+    insightsWindowDays,
     savingsBalance,
     loadInsights,
     adjustSavings,
+    getTransactionsByBucket,
   } = useLedger();
 
   const [mode, setMode] = useState<ChartMode>('7d');
-  const [drillItems, setDrillItems] = useState<readonly LedgerTransaction[] | null>(
-    null
-  );
-  const [drillLabel, setDrillLabel] = useState('');
+  const [savingsInput, setSavingsInput] = useState('');
+  const [savingsError, setSavingsError] = useState<string | null>(null);
+  const [drillState, setDrillState] = useState<DrillDownState | null>(null);
 
   if (!isReady || !settings || !insights) {
     return (
@@ -51,9 +67,35 @@ export default function InsightsScreen() {
 
   const effectiveScale = computeEffectiveFontScale(osScale, settings.font_scale);
 
+  async function tryAdjustSavings(
+    entryType: 'adjustment' | 'withdrawal',
+    amountNum: number,
+    clearInput: boolean
+  ) {
+    try {
+      const validPositive = parseIdrAmount(amountNum);
+      if (entryType === 'withdrawal' && validPositive > savingsBalance) {
+        setSavingsError('Saldo Safe Savings tidak cukup.');
+        return;
+      }
+      setSavingsError(null);
+      const signed = parseSignedIdrDelta(
+        entryType === 'withdrawal' ? -validPositive : validPositive
+      );
+      await adjustSavings(entryType, signed);
+      if (clearInput) {
+        setSavingsInput('');
+      }
+    } catch {
+      setSavingsError('Masukkan nominal IDR lebih dari Rp0.');
+    }
+  }
+
   async function switchMode(next: ChartMode) {
     setMode(next);
-    await loadInsights(next === '30d' ? 30 : 7);
+    if (next === '7d' || next === '30d') {
+      await loadInsights(next === '30d' ? 30 : 7);
+    }
   }
 
   const bars: ChartBarDatum[] =
@@ -71,24 +113,39 @@ export default function InsightsScreen() {
           isPeak: insights.peakDay?.date === b.date,
         }));
 
+  async function loadDrillPage(
+    filter: BucketFilter,
+    label: string,
+    page: number
+  ) {
+    const res = await getTransactionsByBucket(filter, page, 25);
+    setDrillState({
+      filter,
+      label,
+      page: res.page,
+      totalCount: res.totalCount,
+      items: res.items,
+    });
+  }
+
   async function handleSelectBar(key: string) {
-    if (!ledger) return;
     if (mode === 'hours') {
       const hour = parseLocalHour(Number(key));
-      const res = await ledger.getTransactionsByBucket(
-        { kind: 'hour', hour, windowDays: 7 },
-        1,
-        25
+      await loadDrillPage(
+        { kind: 'hour', hour, windowDays: insightsWindowDays },
+        `Jam ${String(hour).padStart(2, '0')}:00`,
+        1
       );
-      setDrillLabel(`Jam ${String(hour).padStart(2, '0')}:00`);
-      setDrillItems(res.items);
     } else {
       const date = parseLocalDate(key);
-      const res = await ledger.getTransactionsByBucket({ kind: 'date', date }, 1, 25);
-      setDrillLabel(`Tanggal ${date}`);
-      setDrillItems(res.items);
+      await loadDrillPage({ kind: 'date', date }, `Tanggal ${date}`, 1);
     }
   }
+
+  const customAmount = Number(savingsInput.replace(/\D/g, '')) || 0;
+  const totalPages = drillState
+    ? Math.max(1, Math.ceil(drillState.totalCount / 25))
+    : 1;
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -113,22 +170,50 @@ export default function InsightsScreen() {
           </Text>
           <View style={styles.savingsActions}>
             <Pressable
-              onPress={() =>
-                void adjustSavings('withdrawal', parseSignedIdrDelta(-10_000))
-              }
+              onPress={() => void tryAdjustSavings('withdrawal', 10_000, false)}
               style={styles.adjustBtn}
             >
               <Text style={styles.adjustBtnText}>Tarik -Rp10rb</Text>
             </Pressable>
             <Pressable
-              onPress={() =>
-                void adjustSavings('adjustment', parseSignedIdrDelta(10_000))
-              }
+              onPress={() => void tryAdjustSavings('adjustment', 10_000, false)}
               style={styles.adjustBtn}
             >
               <Text style={styles.adjustBtnText}>Tambah +Rp10rb</Text>
             </Pressable>
           </View>
+          <View style={styles.customRow}>
+            <TextInput
+              value={savingsInput}
+              onChangeText={(text) => {
+                setSavingsInput(text.replace(/\D/g, ''));
+                setSavingsError(null);
+              }}
+              keyboardType="number-pad"
+              placeholder="Nominal IDR"
+              placeholderTextColor={COLORS.textMuted}
+              style={[styles.customInput, TABULAR_NUMS]}
+            />
+            <Pressable
+              onPress={() =>
+                void tryAdjustSavings('withdrawal', customAmount, true)
+              }
+              style={styles.adjustBtn}
+            >
+              <Text style={styles.adjustBtnText}>Tarik</Text>
+            </Pressable>
+            <Pressable
+              onPress={() =>
+                void tryAdjustSavings('adjustment', customAmount, true)
+              }
+              style={styles.adjustBtn}
+            >
+              <Text style={styles.adjustBtnText}>Tambah</Text>
+            </Pressable>
+          </View>
+          {savingsError ? (
+            <Text style={styles.errorText}>{savingsError}</Text>
+          ) : null}
         </View>
 
         <View style={styles.tabsRow}>
@@ -153,7 +238,7 @@ export default function InsightsScreen() {
         <SpendingPeakChart
           title={
             mode === 'hours'
-              ? 'Puncak pengeluaran per jam'
+              ? `Puncak pengeluaran per jam (${insightsWindowDays}h)`
               : `Pengeluaran ${mode === '30d' ? '30' : '7'} hari terakhir`
           }
           bars={bars}
@@ -162,28 +247,70 @@ export default function InsightsScreen() {
         />
       </View>
 
-      <Modal visible={drillItems !== null} animationType="slide" transparent>
+      <Modal visible={drillState !== null} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{drillLabel}</Text>
+              <Text style={styles.modalTitle}>
+                {drillState ? `${drillState.label} (${drillState.totalCount})` : ''}
+              </Text>
               <Pressable
-                onPress={() => setDrillItems(null)}
+                onPress={() => setDrillState(null)}
                 style={styles.closeBtn}
               >
                 <Text style={styles.closeBtnText}>Tutup</Text>
               </Pressable>
             </View>
             <ScrollView>
-              {drillItems?.map((tx) => (
+              {drillState?.items.map((tx) => (
                 <TransactionRow
                   key={tx.id}
                   transaction={tx}
                   effectiveFontScale={effectiveScale}
                   compactMode={settings.compact_mode}
+                  onPress={(item) => {
+                    setDrillState(null);
+                    router.push({
+                      pathname: '/add-transaction',
+                      params: { id: item.id },
+                    });
+                  }}
                 />
               ))}
             </ScrollView>
+            {drillState && totalPages > 1 ? (
+              <View style={styles.paginationRow}>
+                <Pressable
+                  disabled={drillState.page <= 1}
+                  onPress={() =>
+                    void loadDrillPage(
+                      drillState.filter,
+                      drillState.label,
+                      drillState.page - 1
+                    )
+                  }
+                  style={styles.adjustBtn}
+                >
+                  <Text style={styles.adjustBtnText}>Sebelumnya</Text>
+                </Pressable>
+                <Text style={styles.muted}>
+                  {`${drillState.page} / ${totalPages}`}
+                </Text>
+                <Pressable
+                  disabled={drillState.page >= totalPages}
+                  onPress={() =>
+                    void loadDrillPage(
+                      drillState.filter,
+                      drillState.label,
+                      drillState.page + 1
+                    )
+                  }
+                  style={styles.adjustBtn}
+                >
+                  <Text style={styles.adjustBtnText}>Berikutnya</Text>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
         </View>
       </Modal>
@@ -244,6 +371,34 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     fontWeight: '500',
     fontSize: 13,
+  },
+  customRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
+  customInput: {
+    flex: 1,
+    minWidth: 120,
+    minHeight: MIN_TOUCH_TARGET,
+    borderWidth: 1,
+    borderColor: COLORS.borderHairline,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: SPACING.md,
+    color: COLORS.textPrimary,
+    backgroundColor: COLORS.bgCanvas,
+  },
+  errorText: {
+    color: '#991B1B',
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  paginationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: SPACING.sm,
   },
   tabsRow: {
     flexDirection: 'row',

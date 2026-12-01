@@ -16,15 +16,27 @@ class FrugalcialNotificationActionReceiver : BroadcastReceiver() {
             else -> return
         }
 
+        val appContext = context.applicationContext
         val pendingResult = goAsync()
         executor.execute {
             try {
-                FrugalcialDbHelper(context.applicationContext).resolveTransactionStatus(
-                    txId = txId,
-                    confirmedValue = confirmedValue
-                )
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.cancel(notifId)
+                val result = FrugalcialDbHelper(appContext).use { helper ->
+                    helper.resolveTransactionStatus(
+                        txId = txId,
+                        confirmedValue = confirmedValue
+                    )
+                }
+                if (confirmedValue == 1 && result.triggeredAlert != null) {
+                    FrugalcialNotificationListenerService.postQuotaAlert(
+                        context = appContext,
+                        alert = result.triggeredAlert,
+                        remainingAmount = result.remainingAmount
+                    )
+                }
+                val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.cancel(notifId)
+            } catch (_: Throwable) {
+                // Avoid crashing broadcast receiver worker on transient storage/system errors.
             } finally {
                 pendingResult.finish()
             }

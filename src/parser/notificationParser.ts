@@ -19,7 +19,7 @@ const GENERIC_PROMO_OR_CREDIT_KEYWORDS =
   /\b(?:diskon|cashback|promo|voucher|menangkan|undian|otp|kode\s+akses|masuk|diterima|top\s*up\s+berhasil|isi\s+saldo|refund)\b/i;
 
 const BALANCE_CONTEXT_PREFIX = /(?:saldo|sisa|limit)\s*:?\s*$/i;
-const CURRENCY_TOKEN_REGEX = /(?:Rp|IDR)\.?\s*[\d.,]+/gi;
+const CURRENCY_TOKEN_REGEX = /(?:Rp|IDR)\.?\s*[\d.,]*\d/gi;
 
 export interface RawNotificationPayload {
   readonly packageName: string;

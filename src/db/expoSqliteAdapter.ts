@@ -1,6 +1,11 @@
 import { Platform } from 'react-native';
 import * as SQLite from 'expo-sqlite';
-import type { SqlBindValue, SqliteExecutor, SqlRunResult } from './sqlitePort';
+import {
+  createSerializedSqliteExecutor,
+  type SqlBindValue,
+  type SqliteExecutor,
+  type SqlRunResult,
+} from './sqlitePort';
 import { ANDROID_CONNECTION_PRAGMAS } from './schema';
 
 const DB_NAME = 'frugalcial_v1.db';
@@ -14,13 +19,10 @@ export async function openExpoSqliteExecutor(
   if (Platform.OS !== 'web') {
     await db.execAsync(ANDROID_CONNECTION_PRAGMAS);
   } else {
-    await db.execAsync('PRAGMA foreign_keys = ON;');
+    await db.execAsync('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   }
 
-  let txTail: Promise<unknown> = Promise.resolve();
-  let insideTransaction = false;
-
-  const executor: SqliteExecutor = {
+  return createSerializedSqliteExecutor({
     async exec(sql: string): Promise<void> {
       await db.execAsync(sql);
     },
@@ -50,39 +52,8 @@ export async function openExpoSqliteExecutor(
       return db.getAllAsync<T>(sql, [...params]);
     },
 
-    async withTransaction<T>(fn: () => Promise<T>): Promise<T> {
-      if (insideTransaction) {
-        return fn();
-      }
-      const next = txTail.then(async () => {
-        insideTransaction = true;
-        await db.execAsync('BEGIN IMMEDIATE');
-        try {
-          const out = await fn();
-          await db.execAsync('COMMIT');
-          return out;
-        } catch (err) {
-          try {
-            await db.execAsync('ROLLBACK');
-          } catch {
-            // Ignore rollback errors after failed commit/statement.
-          }
-          throw err;
-        } finally {
-          insideTransaction = false;
-        }
-      });
-      txTail = next.then(
-        () => undefined,
-        () => undefined
-      );
-      return next;
-    },
-
     async close(): Promise<void> {
       await db.closeAsync();
     },
-  };
-
-  return executor;
+  });
 }

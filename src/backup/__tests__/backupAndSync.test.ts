@@ -111,6 +111,32 @@ describe('E2EE .frugalcial backup envelope and atomic restore', () => {
       backup2.restoreEncrypted(tamperedEnvelope, 'pass-one')
     ).rejects.toThrow();
 
+    // Valid schema containing ReDoS parser_rules must be rejected before restore.
+    const redosSnap = await backup1.exportSnapshot(day);
+    const redosBlob = await encryptBackupSnapshot(
+      {
+        ...redosSnap,
+        parser_rules: [
+          ...redosSnap.parser_rules,
+          {
+            rule_id: 'evil-backup-rule',
+            package_name: 'com.evil',
+            display_name: 'Evil',
+            tx_type: 'expense',
+            regex_pattern: '((a|aa))+Rp(?<amount>\\d+)',
+            ignore_pattern: null,
+            is_active: 1,
+            rule_version: 1,
+          },
+        ],
+      },
+      'pass-one',
+      nodeWebCryptoBackend
+    );
+    await expect(
+      backup2.restoreEncrypted(redosBlob, 'pass-one')
+    ).rejects.toThrow();
+
     expect((await ledger2.getQuotaSnapshot(day)).baseAllocation).toBe(80_000);
     expect((await ledger2.getQuotaSnapshot(day)).spent).toBe(10_000);
 
@@ -173,6 +199,36 @@ describe('Remote rule sync (API-001) and Google Drive appDataFolder client (API-
       "SELECT rule_id FROM parser_rules WHERE rule_id = 'evil-redos'"
     );
     expect(evilRow).toBeNull();
+
+    // Manifest sha256 mismatch rejected before touching DB
+    await expect(
+      syncRulesFromRemote(
+        async () =>
+          new Response(
+            JSON.stringify({
+              schema_version: 1,
+              updated_at: '2026-12-01T00:00:00Z',
+              sha256: '0'.repeat(64),
+              rules: [
+                {
+                  rule_id: 'jago-qris',
+                  package_name: 'com.jago.digitalbanking',
+                  display_name: 'Bank Jago',
+                  tx_type: 'expense',
+                  regex_pattern: 'QRIS\\s+Rp\\s*(?<amount>[\\d.,]+)',
+                  ignore_pattern: null,
+                  rule_version: 2,
+                },
+              ],
+            }),
+            { status: 200 }
+          ),
+        db,
+        'https://raw.githubusercontent.com/org/rules/main/rules.v1.json',
+        null,
+        nodeWebCryptoBackend
+      )
+    ).rejects.toThrow();
 
     // Valid manifest upserts rules and keeps muted_packages untouched
     const updated = await syncRulesFromRemote(

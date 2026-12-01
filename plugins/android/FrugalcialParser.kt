@@ -38,7 +38,75 @@ object FrugalcialParser {
         RegexOption.IGNORE_CASE
     )
     private val balancePrefixRegex = Regex("(?:saldo|sisa|limit)\\s*:?\\s*$", RegexOption.IGNORE_CASE)
-    private val currencyTokenRegex = Regex("(?:Rp|IDR)\\.?\\s*[\\d.,]+", RegexOption.IGNORE_CASE)
+    private val currencyTokenRegex = Regex("(?:Rp|IDR)\\.?\\s*[\\d.,]*\\d", RegexOption.IGNORE_CASE)
+    private const val MAX_REGEX_LENGTH = 300
+
+    private data class GroupFrame(
+        var hasQuantifierInside: Boolean = false,
+        var hasAlternationInside: Boolean = false
+    )
+
+    fun validateRegexSafety(pattern: String): Boolean {
+        if (pattern.isEmpty() || pattern.length > MAX_REGEX_LENGTH) return false
+        if (runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.isFailure) return false
+
+        val stack = ArrayDeque<GroupFrame>()
+        var inCharClass = false
+        var i = 0
+        while (i < pattern.length) {
+            val ch = pattern[i]
+            if (ch == '\\') {
+                val next = pattern.getOrNull(i + 1)
+                if (next != null && (next in '1'..'9' || next == 'k')) return false
+                i += 2
+                continue
+            }
+            if (inCharClass) {
+                if (ch == ']') inCharClass = false
+                i += 1
+                continue
+            }
+            when (ch) {
+                '[' -> inCharClass = true
+                '(' -> {
+                    val prefix = pattern.substring(i, minOf(i + 4, pattern.length))
+                    if (prefix.startsWith("(?=") || prefix.startsWith("(?!") || prefix.startsWith("(?<=") || prefix.startsWith("(?<!")) {
+                        return false
+                    }
+                    stack.addLast(GroupFrame())
+                }
+                '|' -> stack.lastOrNull()?.let { it.hasAlternationInside = true }
+                ')' -> {
+                    val closed = stack.removeLastOrNull()
+                    val next = pattern.getOrNull(i + 1)
+                    val quantified = next == '+' || next == '*' || next == '{'
+                    if (closed != null) {
+                        if (quantified) {
+                            if (closed.hasQuantifierInside || closed.hasAlternationInside) return false
+                            stack.lastOrNull()?.hasQuantifierInside = true
+                        } else {
+                            stack.lastOrNull()?.let { parent ->
+                                if (closed.hasQuantifierInside) parent.hasQuantifierInside = true
+                                if (closed.hasAlternationInside) parent.hasAlternationInside = true
+                            }
+                        }
+                    }
+                }
+                '+', '*' -> stack.lastOrNull()?.let { it.hasQuantifierInside = true }
+                '{' -> {
+                    val closeIdx = pattern.indexOf('}', i + 1)
+                    if (closeIdx > i + 1) {
+                        val inner = pattern.substring(i + 1, closeIdx)
+                        if (Regex("^\\d+(?:,\\d*)?$").matches(inner)) {
+                            stack.lastOrNull()?.let { it.hasQuantifierInside = true }
+                        }
+                    }
+                }
+            }
+            i += 1
+        }
+        return true
+    }
 
     private val fallbackRules = listOf(
         NativeParserRule(
@@ -127,6 +195,7 @@ object FrugalcialParser {
         val cleaned = raw.trim()
             .replace(Regex("^(?:Rp|IDR)\\.?\\s*", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\s+"), "")
+            .replace(Regex("[.,]+$"), "")
         if (!Regex("^\\d[\\d.,]*$").matches(cleaned)) return null
 
         val withoutCents = cleaned.replace(Regex("(?:[.,]\\d{2})$"), "")
@@ -141,7 +210,8 @@ object FrugalcialParser {
         text: String,
         subText: String,
         dbRules: List<NativeParserRule>,
-        autoLogHighConfidence: Boolean
+        autoLogHighConfidence: Boolean,
+        hasDbRules: Boolean = dbRules.isNotEmpty()
     ): NativeParseMatch? {
         if (smsPackages.contains(packageName)) return null
         val combined = listOf(title.trim(), text.trim(), subText.trim())
@@ -150,19 +220,25 @@ object FrugalcialParser {
             .take(MAX_TEXT_LENGTH)
         if (combined.isEmpty()) return null
 
-        val activeRules = if (dbRules.isNotEmpty()) dbRules else fallbackRules.filter { it.packageName == packageName }
+        val activeRules = if (hasDbRules) dbRules else fallbackRules.filter { it.packageName == packageName }
         for (rule in activeRules) {
             val ignore = rule.ignorePattern
-            if (!ignore.isNullOrEmpty() && Regex(ignore, RegexOption.IGNORE_CASE).containsMatchIn(combined)) {
-                return null
+            if (!ignore.isNullOrEmpty() && validateRegexSafety(ignore)) {
+                val ignored = runCatching {
+                    Regex(ignore, RegexOption.IGNORE_CASE).containsMatchIn(combined)
+                }.getOrDefault(false)
+                if (ignored) return null
             }
         }
 
         for (rule in activeRules) {
+            if (!validateRegexSafety(rule.regexPattern)) continue
             val match = runCatching {
                 Regex(rule.regexPattern, RegexOption.IGNORE_CASE).find(combined)
             }.getOrNull() ?: continue
-            val rawGroup = match.groups["amount"]?.value ?: match.groupValues.getOrNull(1) ?: continue
+            val rawGroup = runCatching {
+                match.groups["amount"]?.value ?: match.groupValues.getOrNull(1)
+            }.getOrNull() ?: continue
             val amount = normalizeIdrAmount(rawGroup) ?: continue
             val snippet = (text.ifBlank { combined }).replace(Regex("\\s+"), " ").take(72)
             return NativeParseMatch(

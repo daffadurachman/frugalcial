@@ -9,7 +9,8 @@ export function normalizeIdrAmount(raw: string): IdrAmount | null {
   const cleaned = raw
     .trim()
     .replace(/^(?:Rp|IDR)\.?\s*/i, '')
-    .replace(/\s+/g, '');
+    .replace(/\s+/g, '')
+    .replace(/[.,]+$/, '');
 
   if (!/^\d[\d.,]*$/.test(cleaned)) {
     return null;

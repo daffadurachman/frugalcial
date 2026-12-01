@@ -1,12 +1,16 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { SqlBindValue, SqliteExecutor, SqlRunResult } from '../sqlitePort';
+import {
+  createSerializedSqliteExecutor,
+  type SqlBindValue,
+  type SqliteExecutor,
+  type SqlRunResult,
+} from '../sqlitePort';
 
 /** Real SQLite 3.46.1 test stand-in powered by Node's built-in node:sqlite. */
 export function createNodeSqliteExecutor(path = ':memory:'): SqliteExecutor {
   const db = new DatabaseSync(path);
-  let insideTransaction = false;
 
-  return {
+  return createSerializedSqliteExecutor({
     async exec(sql: string): Promise<void> {
       db.exec(sql);
     },
@@ -40,30 +44,8 @@ export function createNodeSqliteExecutor(path = ':memory:'): SqliteExecutor {
       return stmt.all(...params) as T[];
     },
 
-    async withTransaction<T>(fn: () => Promise<T>): Promise<T> {
-      if (insideTransaction) {
-        return fn();
-      }
-      insideTransaction = true;
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        const result = await fn();
-        db.exec('COMMIT');
-        return result;
-      } catch (err) {
-        try {
-          db.exec('ROLLBACK');
-        } catch {
-          // Ignore rollback errors if statement already aborted transaction.
-        }
-        throw err;
-      } finally {
-        insideTransaction = false;
-      }
-    },
-
     async close(): Promise<void> {
       db.close();
     },
-  };
+  });
 }

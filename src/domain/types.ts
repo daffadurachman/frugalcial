@@ -92,8 +92,17 @@ export interface AppSettings {
   readonly compact_mode: boolean;
   readonly alerts_enabled: boolean;
   readonly store_raw_payload: boolean;
+  readonly onboarding_completed: boolean;
   readonly last_alert_date_20: LocalDate | null;
   readonly last_alert_date_0: LocalDate | null;
+}
+
+export interface SyncMetadata {
+  readonly id: 1;
+  readonly provider: 'local_only' | 'google_drive' | null;
+  readonly last_synced_at: string | null;
+  readonly remote_file_id: string | null;
+  readonly schema_version: number;
 }
 
 export interface ParserRuleRecord {

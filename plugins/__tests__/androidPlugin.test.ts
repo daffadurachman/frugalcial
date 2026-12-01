@@ -106,11 +106,20 @@ class MainApplication : Application() {
     expect(dbHelper).toContain('PRAGMA journal_mode = WAL');
     expect(dbHelper).toContain('PRAGMA foreign_keys = ON');
     expect(dbHelper).toContain('PRAGMA busy_timeout = 5000');
+    expect(dbHelper).toContain('.moveToFirst()');
+    expect(dbHelper).toContain('beginTransactionNonExclusive()');
+    expect(dbHelper).toContain('hasRulesForPackage');
     expect(dbHelper).toContain('"SQLite"');
     expect(dbHelper).toContain('frugalcial_v1.db');
     expect(dbHelper).toContain('ABS(created_at_ms - ?) <= 60000');
     expect(dbHelper).toContain('auto_log_high_confidence');
     expect(dbHelper).toContain('muted_packages');
+
+    const receiver = fs.readFileSync(
+      path.join(kotlinDir, 'FrugalcialNotificationActionReceiver.kt'),
+      'utf8'
+    );
+    expect(receiver).toContain('.use {');
 
     const listener = fs.readFileSync(
       path.join(kotlinDir, 'FrugalcialNotificationListenerService.kt'),
@@ -121,6 +130,8 @@ class MainApplication : Application() {
     expect(listener).toContain('FLAG_ONGOING_EVENT');
     expect(listener).toContain('onListenerConnected');
     expect(listener).toContain('onListenerDisconnected');
+    expect(listener).toContain('areNotificationsEnabled');
+    expect(listener).toContain('worker.shutdown()');
     expect(listener).toContain('FrugalcialNotificationActionReceiver');
 
     const moduleSrc = fs.readFileSync(
@@ -130,12 +141,15 @@ class MainApplication : Application() {
     expect(moduleSrc).toContain('requestRebind');
     expect(moduleSrc).toContain('isIgnoringBatteryOptimizations');
     expect(moduleSrc).toContain('ACTION_APPLICATION_DETAILS_SETTINGS');
+    expect(moduleSrc).toContain('resolveActivity');
 
     const parserSrc = fs.readFileSync(
       path.join(kotlinDir, 'FrugalcialParser.kt'),
       'utf8'
     );
     expect(parserSrc).toContain('512');
+    expect(parserSrc).toContain('validateRegexSafety');
+    expect(parserSrc).toContain('[.,]+$');
     for (const rule of defaultRules) {
       expect(parserSrc).toContain(rule.package_name);
     }

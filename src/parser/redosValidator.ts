@@ -105,10 +105,15 @@ export function validateRegexSafety(pattern: string): RegexSafetyResult {
         if (parent) {
           parent.hasQuantifierInside = true;
         }
-      } else if (closed?.hasQuantifierInside) {
+      } else if (closed) {
         const parent = stack[stack.length - 1];
         if (parent) {
-          parent.hasQuantifierInside = true;
+          if (closed.hasQuantifierInside) {
+            parent.hasQuantifierInside = true;
+          }
+          if (closed.hasAlternationInside) {
+            parent.hasAlternationInside = true;
+          }
         }
       }
       continue;
@@ -126,7 +131,7 @@ export function validateRegexSafety(pattern: string): RegexSafetyResult {
       const closeBrace = pattern.indexOf('}', i + 1);
       if (closeBrace > i + 1) {
         const inner = pattern.slice(i + 1, closeBrace);
-        if (/^\d+,\d*$/.test(inner)) {
+        if (/^\d+(?:,\d*)?$/.test(inner)) {
           const top = stack[stack.length - 1];
           if (top) {
             top.hasQuantifierInside = true;

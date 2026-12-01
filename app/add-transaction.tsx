@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -45,7 +45,7 @@ export default function AddTransactionScreen({
   const {
     isReady,
     settings,
-    todayTransactions,
+    getTransactionById,
     recordManualTransaction,
     updateTransaction,
     deleteTransaction,
@@ -62,23 +62,33 @@ export default function AddTransactionScreen({
   const [note, setNote] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pastDayNotice, setPastDayNotice] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const loadedIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!targetId) return;
-    const match = todayTransactions.find((t) => t.id === targetId);
-    if (match) {
+    if (!isReady || !targetId) return;
+    if (loadedIdRef.current === targetId) return;
+    loadedIdRef.current = targetId;
+    let cancelled = false;
+    void getTransactionById(asTransactionId(targetId)).then((match) => {
+      if (cancelled || !match) return;
       setAmountDigits(String(match.amount));
       setTxType(match.type);
       setCategory(match.category);
       setNote(match.note ?? '');
-    }
-  }, [targetId, todayTransactions]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [getTransactionById, isReady, targetId]);
+
+  const parsedNum = Number(amountDigits.replace(/\D/g, '')) || 0;
 
   async function handleSave() {
-    const parsedNum = Number(amountDigits.replace(/\D/g, ''));
     try {
       const validAmount = parseIdrAmount(parsedNum);
       setErrorMsg(null);
+      setSaving(true);
       if (targetId) {
         const res = await updateTransaction(asTransactionId(targetId), {
           amount: validAmount,
@@ -103,22 +113,38 @@ export default function AddTransactionScreen({
       } else {
         router.back();
       }
-    } catch {
-      setErrorMsg('Masukkan nominal lebih dari Rp0.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error && parsedNum > 0
+          ? err.message
+          : 'Masukkan nominal lebih dari Rp0.'
+      );
+    } finally {
+      setSaving(false);
     }
   }
 
   async function handleDelete() {
     if (!targetId) return;
-    const res = await deleteTransaction(asTransactionId(targetId));
-    if (res.pastDayWarning) {
-      setPastDayNotice(true);
-      return;
-    }
-    if (onSaved) {
-      onSaved();
-    } else {
-      router.back();
+    try {
+      setErrorMsg(null);
+      setSaving(true);
+      const res = await deleteTransaction(asTransactionId(targetId));
+      if (res.pastDayWarning) {
+        setPastDayNotice(true);
+        return;
+      }
+      if (onSaved) {
+        onSaved();
+      } else {
+        router.back();
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menghapus transaksi.'
+      );
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -210,7 +236,8 @@ export default function AddTransactionScreen({
 
         <Pressable
           onPress={handleSave}
-          style={styles.saveBtn}
+          disabled={saving || parsedNum <= 0}
+          style={[styles.saveBtn, (saving || parsedNum <= 0) && { opacity: 0.55 }]}
           accessibilityRole="button"
         >
           <Text style={styles.saveBtnText}>Simpan Transaksi</Text>

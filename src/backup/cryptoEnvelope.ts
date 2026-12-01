@@ -1,4 +1,10 @@
 import { BackupSnapshotV1Schema, type BackupSnapshotV1 } from '../domain/schemas';
+import {
+  getDefaultCryptoBackend,
+  type CryptoBackend,
+} from './cryptoBackend';
+
+export { getDefaultCryptoBackend, type CryptoBackend };
 
 export const PBKDF2_ITERATIONS = 210_000;
 const MAGIC_BYTES = [0x46, 0x52, 0x55, 0x47] as const; // 'FRUG'
@@ -7,45 +13,11 @@ const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const HEADER_BYTES = MAGIC_BYTES.length + 1 + SALT_BYTES + IV_BYTES;
 
-export interface CryptoBackend {
-  readonly subtle: SubtleCrypto;
-  getRandomValues(array: Uint8Array): Uint8Array;
-}
-
 export class DecryptionError extends Error {
   constructor(message = 'Incorrect passphrase or corrupted backup envelope') {
     super(message);
     this.name = 'DecryptionError';
   }
-}
-
-export function getDefaultCryptoBackend(): CryptoBackend {
-  const globalCrypto = globalThis.crypto;
-  if (globalCrypto?.subtle && typeof globalCrypto.getRandomValues === 'function') {
-    return {
-      subtle: globalCrypto.subtle,
-      getRandomValues: (arr) => globalCrypto.getRandomValues(arr),
-    };
-  }
-
-  try {
-    // Native Android/iOS runtime uses react-native-quick-crypto when SubtleCrypto isn't installed globally.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const quickCrypto = require('react-native-quick-crypto') as {
-      subtle?: SubtleCrypto;
-      getRandomValues?: (arr: Uint8Array) => Uint8Array;
-    };
-    if (quickCrypto.subtle && quickCrypto.getRandomValues) {
-      return {
-        subtle: quickCrypto.subtle,
-        getRandomValues: quickCrypto.getRandomValues,
-      };
-    }
-  } catch {
-    // Fall through to explicit error if crypto backend is unavailable.
-  }
-
-  throw new Error('No WebCrypto / react-native-quick-crypto backend available');
 }
 
 function toExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {

@@ -142,4 +142,34 @@ describe('SQLite v1.1 schema & migrations', () => {
     );
     expect(rows.map((r) => r.rule_id)).toEqual(['bca-in', 'bca-qris']);
   });
+
+  test('serializes concurrent withTransaction calls with scoped tx executors without interleaving', async () => {
+    const db = createNodeSqliteExecutor(':memory:');
+    await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
+
+    const p1 = db.withTransaction(async (tx) => {
+      await tx.run(
+        "INSERT INTO app_settings (key, value) VALUES ('k1', 'v1')"
+      );
+      await new Promise((r) => setTimeout(r, 15));
+      await tx.run(
+        "INSERT INTO app_settings (key, value) VALUES ('k2', 'v2')"
+      );
+      throw new Error('force rollback tx1');
+    });
+
+    const p2 = db.withTransaction(async (tx) => {
+      await tx.run(
+        "INSERT INTO app_settings (key, value) VALUES ('k3', 'v3')"
+      );
+    });
+
+    await expect(p1).rejects.toThrow('force rollback tx1');
+    await expect(p2).resolves.toBeUndefined();
+
+    const rows = await db.getAll<{ key: string }>(
+      'SELECT key FROM app_settings ORDER BY key'
+    );
+    expect(rows.map((r) => r.key)).toEqual(['k3']);
+  });
 });

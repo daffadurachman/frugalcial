@@ -121,8 +121,8 @@ describe('Pending captures, dedup, cross-day confirm, Undo, and muted packages',
       { kind: 'confirm', targetDateMode: 'today_quota' },
       day2
     );
-    expect(confirmedToday.spent).toBe(30_000);
-    expect(confirmedToday.remaining).toBe(70_000);
+    expect(confirmedToday.snapshot.spent).toBe(30_000);
+    expect(confirmedToday.snapshot.remaining).toBe(70_000);
     // Settled Safe Savings from day1 remains intact.
     expect((await ledger.getSavingsSummary()).totalBalance).toBe(100_000);
 
@@ -132,21 +132,49 @@ describe('Pending captures, dedup, cross-day confirm, Undo, and muted packages',
       { kind: 'undo', previousBudgetDate: parseLocalDate('2026-12-01') },
       day2
     );
-    expect(undone.spent).toBe(0);
+    expect(undone.snapshot.spent).toBe(0);
     expect(await ledger.getPendingCaptures()).toHaveLength(1);
 
-    // Edit to income and confirm does not deduct spend.
+    // Edit to income and confirm, then undo restores original expense amount & type.
     const asIncome = await ledger.resolvePendingCapture(
       txId,
       {
         kind: 'edit_and_confirm',
-        amount: parseIdrAmount(30_000),
+        amount: parseIdrAmount(45_000),
         type: 'income',
         targetDateMode: 'today_quota',
       },
       day2
     );
-    expect(asIncome.spent).toBe(0);
+    expect(asIncome.snapshot.spent).toBe(0);
+
+    await ledger.resolvePendingCapture(
+      txId,
+      {
+        kind: 'undo',
+        previousBudgetDate: parseLocalDate('2026-12-01'),
+        previousAmount: parseIdrAmount(30_000),
+        previousType: 'expense',
+        previousCategory: 'jajan',
+      },
+      day2
+    );
+    const restoredPending = await ledger.getPendingCaptures();
+    expect(restoredPending[0]?.amount).toBe(30_000);
+    expect(restoredPending[0]?.type).toBe('expense');
+
+    // Re-confirm as expense 90k triggers low_20 alert on capture confirmation.
+    const alertRes = await ledger.resolvePendingCapture(
+      txId,
+      {
+        kind: 'edit_and_confirm',
+        amount: parseIdrAmount(85_000),
+        type: 'expense',
+        targetDateMode: 'today_quota',
+      },
+      day2
+    );
+    expect(alertRes.triggeredAlert).toBe('low_20');
 
     // Mute package persists cleanly.
     await ledger.mutePackage(asPackageName('id.dana'), day2);
@@ -244,11 +272,11 @@ describe('Safe Savings adjustments, Insights aggregations, and 50k-row performan
     const { db, ledger } = await setup();
     const now = new Date(2026, 11, 30, 14, 0, 0);
 
-    await db.withTransaction(async () => {
+    await db.withTransaction(async (tx) => {
       for (let i = 0; i < 50_000; i += 1) {
         const day = String((i % 30) + 1).padStart(2, '0');
         const hour = i % 24;
-        await db.run(
+        await tx.run(
           `INSERT INTO transactions
             (id, amount, type, source_app, source_package, raw_payload, category, note, confirmed, budget_date, local_hour, created_at_ms)
            VALUES (?, 15000, 'expense', 'MANUAL', NULL, NULL, 'jajan', NULL, 1, ?, ?, ?)`,

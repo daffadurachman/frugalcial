@@ -10,6 +10,9 @@ import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import java.text.NumberFormat
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class FrugalcialNotificationListenerService : NotificationListenerService() {
@@ -19,7 +22,15 @@ class FrugalcialNotificationListenerService : NotificationListenerService() {
     override fun onCreate() {
         super.onCreate()
         dbHelper = FrugalcialDbHelper(applicationContext)
-        ensureChannels()
+        ensureChannels(applicationContext)
+    }
+
+    override fun onDestroy() {
+        worker.shutdown()
+        if (::dbHelper.isInitialized) {
+            dbHelper.close()
+        }
+        super.onDestroy()
     }
 
     override fun onListenerConnected() {
@@ -56,68 +67,65 @@ class FrugalcialNotificationListenerService : NotificationListenerService() {
         val postTimeMs = if (sbn.postTime > 0) sbn.postTime else System.currentTimeMillis()
 
         worker.execute {
-            if (dbHelper.isPackageMuted(pkg)) return@execute
-            val settings = dbHelper.readSettings()
-            val dbRules = dbHelper.loadActiveRules(pkg)
-            val parsed = FrugalcialParser.parse(
-                packageName = pkg,
-                title = title,
-                text = text,
-                subText = subText,
-                dbRules = dbRules,
-                autoLogHighConfidence = settings.autoLogHighConfidence
-            ) ?: return@execute
+            try {
+                if (dbHelper.isPackageMuted(pkg)) return@execute
+                val settings = dbHelper.readSettings()
+                val hasDbRules = dbHelper.hasRulesForPackage(pkg)
+                val dbRules = dbHelper.loadActiveRules(pkg)
+                val parsed = FrugalcialParser.parse(
+                    packageName = pkg,
+                    title = title,
+                    text = text,
+                    subText = subText,
+                    dbRules = dbRules,
+                    autoLogHighConfidence = settings.autoLogHighConfidence,
+                    hasDbRules = hasDbRules
+                ) ?: return@execute
 
-            val inserted = dbHelper.insertCapturedTransaction(
-                amount = parsed.amount,
-                txType = parsed.txType,
-                sourceApp = parsed.sourceApp,
-                sourcePackage = pkg,
-                rawPayload = text,
-                note = parsed.snippet,
-                confirmed = parsed.confirmed,
-                timestampMs = postTimeMs
-            )
-
-            if (!inserted.inserted || inserted.transactionId == null) return@execute
-
-            if (!parsed.confirmed) {
-                postConfirmationNotification(
-                    txId = inserted.transactionId,
+                val inserted = dbHelper.insertCapturedTransaction(
+                    amount = parsed.amount,
+                    txType = parsed.txType,
                     sourceApp = parsed.sourceApp,
-                    amount = parsed.amount
+                    sourcePackage = pkg,
+                    rawPayload = text,
+                    note = parsed.snippet,
+                    confirmed = parsed.confirmed,
+                    timestampMs = postTimeMs
                 )
-            } else if (inserted.triggeredAlert != null) {
-                postQuotaAlertNotification(
-                    alert = inserted.triggeredAlert,
-                    remainingAmount = inserted.remainingAmount
-                )
+
+                if (!inserted.inserted || inserted.transactionId == null) return@execute
+
+                if (!parsed.confirmed) {
+                    postConfirmationNotification(
+                        txId = inserted.transactionId,
+                        sourceApp = parsed.sourceApp,
+                        amount = parsed.amount,
+                        txType = parsed.txType
+                    )
+                } else if (inserted.triggeredAlert != null) {
+                    postQuotaAlert(
+                        context = applicationContext,
+                        alert = inserted.triggeredAlert,
+                        remainingAmount = inserted.remainingAmount
+                    )
+                }
+            } catch (_: Throwable) {
+                // Keep single-thread background executor alive on unexpected vendor payload exceptions.
             }
         }
     }
 
-    private fun ensureChannels() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_CONFIRM,
-                    "Konfirmasi Transaksi",
-                    NotificationManager.IMPORTANCE_HIGH
-                )
-            )
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ALERTS,
-                    "Peringatan Kuota Harian",
-                    NotificationManager.IMPORTANCE_DEFAULT
-                )
-            )
+    private fun postConfirmationNotification(
+        txId: String,
+        sourceApp: String,
+        amount: Long,
+        txType: String
+    ) {
+        if (!NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()) {
+            return
         }
-    }
-
-    private fun postConfirmationNotification(txId: String, sourceApp: String, amount: Long) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        ensureChannels(applicationContext)
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val notifId = txId.hashCode()
 
         val confirmIntent = Intent(applicationContext, FrugalcialNotificationActionReceiver::class.java).apply {
@@ -135,10 +143,17 @@ class FrugalcialNotificationListenerService : NotificationListenerService() {
         val confirmPi = PendingIntent.getBroadcast(applicationContext, notifId, confirmIntent, flags)
         val ignorePi = PendingIntent.getBroadcast(applicationContext, notifId + 1, ignoreIntent, flags)
 
+        val typeLabel = if (txType == "income") "Pemasukan" else "Transaksi"
+        val bodyText = if (txType == "income") {
+            "Catat pemasukan di riwayat?"
+        } else {
+            "Kurangi kuota jajan hari ini?"
+        }
+
         val builder = NotificationCompat.Builder(applicationContext, CHANNEL_CONFIRM)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("Transaksi Rp$amount ($sourceApp)")
-            .setContentText("Kurangi kuota jajan hari ini?")
+            .setContentTitle("$typeLabel ${formatIdrKotlin(amount)} ($sourceApp)")
+            .setContentText(bodyText)
             .setAutoCancel(true)
             .addAction(0, "Confirm", confirmPi)
             .addAction(0, "Ignore", ignorePi)
@@ -146,25 +161,54 @@ class FrugalcialNotificationListenerService : NotificationListenerService() {
         nm.notify(notifId, builder.build())
     }
 
-    private fun postQuotaAlertNotification(alert: String, remainingAmount: Long) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val body = if (alert == "depleted_0") {
-            "Kuota harian habis. Pengeluaran berikutnya melewati batas."
-        } else {
-            "Sisa kuota harian <=20%: Rp$remainingAmount tersisa."
-        }
-        val builder = NotificationCompat.Builder(applicationContext, CHANNEL_ALERTS)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("Peringatan Kuota Frugalcial")
-            .setContentText(body)
-            .setAutoCancel(true)
-        nm.notify(9001, builder.build())
-    }
-
     companion object {
         const val PREFS_NAME = "frugalcial_listener_prefs"
         const val KEY_CONNECTED = "listener_connected"
         const val CHANNEL_CONFIRM = "frugalcial_confirm"
         const val CHANNEL_ALERTS = "frugalcial_alerts"
+
+        fun formatIdrKotlin(amount: Long): String {
+            val formatted = NumberFormat.getIntegerInstance(Locale("id", "ID")).format(amount)
+            return "Rp$formatted"
+        }
+
+        fun ensureChannels(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_CONFIRM,
+                        "Konfirmasi Transaksi",
+                        NotificationManager.IMPORTANCE_HIGH
+                    )
+                )
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ALERTS,
+                        "Peringatan Kuota Harian",
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    )
+                )
+            }
+        }
+
+        fun postQuotaAlert(context: Context, alert: String, remainingAmount: Long) {
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                return
+            }
+            ensureChannels(context)
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val body = if (alert == "depleted_0") {
+                "Kuota harian habis. Pengeluaran berikutnya melewati batas."
+            } else {
+                "Sisa kuota harian <=20%: ${formatIdrKotlin(remainingAmount)} tersisa."
+            }
+            val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle("Peringatan Kuota Frugalcial")
+                .setContentText(body)
+                .setAutoCancel(true)
+            nm.notify(9001, builder.build())
+        }
     }
 }

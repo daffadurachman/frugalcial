@@ -4,17 +4,24 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
+import { AppState, Platform } from 'react-native';
 import { openExpoSqliteExecutor } from '../db/expoSqliteAdapter';
 import { migrateDatabase } from '../db/migrations';
 import type { SqliteExecutor } from '../db/sqlitePort';
+import type { BackupSnapshotV1 } from '../domain/schemas';
+import type { RuleSyncResult } from '../parser/ruleSyncClient';
 import {
   createBudgetLedger,
+  type BucketFilter,
   type BudgetLedger,
   type InsightsSummary,
   type ManualTxInput,
+  type PaginatedTransactions,
   type PendingAction,
+  type SyncMetadataPatch,
   type UpdateTxPatch,
 } from '../ledger/budgetLedger';
 import type {
@@ -27,35 +34,43 @@ import type {
   PackageName,
   QuotaSnapshot,
   SignedIdrDelta,
+  SyncMetadata,
+  TransactionCategory,
   TransactionId,
+  TransactionType,
 } from '../domain/types';
-import { createBackupService, type BackupService } from '../backup/backupService';
 
 export interface UndoBannerState {
   readonly txId: TransactionId;
   readonly label: string;
   readonly previousBudgetDate: LocalDate;
+  readonly previousAmount: IdrAmount;
+  readonly previousType: TransactionType;
+  readonly previousCategory: TransactionCategory;
 }
 
 export interface LedgerContextValue {
   readonly isReady: boolean;
   readonly initError: string | null;
-  readonly ledger: BudgetLedger | null;
-  readonly backupService: BackupService | null;
-  readonly db: SqliteExecutor | null;
   readonly snapshot: QuotaSnapshot | null;
   readonly settings: AppSettings | null;
+  readonly syncMetadata: SyncMetadata | null;
   readonly pendingCaptures: readonly LedgerTransaction[];
   readonly todayTransactions: readonly LedgerTransaction[];
   readonly mutedPackages: readonly MutedPackage[];
   readonly savingsBalance: number;
   readonly insights: InsightsSummary | null;
+  readonly insightsWindowDays: 7 | 30;
   readonly undoBanner: UndoBannerState | null;
   readonly lastAlert: AlertThreshold | null;
   refresh(): Promise<void>;
   setBaseQuota(amount: IdrAmount): Promise<void>;
   recordManualTransaction(input: ManualTxInput): Promise<void>;
-  updateTransaction(id: TransactionId, patch: UpdateTxPatch): Promise<{ pastDayWarning: boolean }>;
+  getTransactionById(id: TransactionId): Promise<LedgerTransaction | null>;
+  updateTransaction(
+    id: TransactionId,
+    patch: UpdateTxPatch
+  ): Promise<{ pastDayWarning: boolean }>;
   deleteTransaction(id: TransactionId): Promise<{ pastDayWarning: boolean }>;
   resolvePendingCapture(
     tx: LedgerTransaction,
@@ -64,12 +79,35 @@ export interface LedgerContextValue {
   ): Promise<void>;
   triggerUndo(): Promise<void>;
   dismissUndo(): void;
-  resolveAskRollover(sourceDate: LocalDate, choice: 'save' | 'accumulate'): Promise<void>;
+  resolveAskRollover(
+    sourceDate: LocalDate,
+    choice: 'save' | 'accumulate'
+  ): Promise<void>;
   mutePackage(pkg: PackageName): Promise<void>;
   unmutePackage(pkg: PackageName): Promise<void>;
   updateSettings(patch: Partial<AppSettings>): Promise<void>;
-  adjustSavings(entryType: 'adjustment' | 'withdrawal', delta: SignedIdrDelta): Promise<void>;
+  adjustSavings(
+    entryType: 'adjustment' | 'withdrawal',
+    delta: SignedIdrDelta
+  ): Promise<void>;
   loadInsights(days: 7 | 30): Promise<InsightsSummary | null>;
+  getTransactionsByBucket(
+    filter: BucketFilter,
+    page: number,
+    pageSize?: number
+  ): Promise<PaginatedTransactions>;
+  exportEncryptedBackup(
+    passphrase: string
+  ): Promise<{ readonly blob: Uint8Array; readonly snapshot: BackupSnapshotV1 }>;
+  restoreEncryptedBackup(
+    blob: Uint8Array,
+    passphrase: string
+  ): Promise<{
+    readonly restored: BackupSnapshotV1;
+    readonly preRestoreFallback: BackupSnapshotV1;
+  }>;
+  syncRemoteRules(manifestUrl: string): Promise<RuleSyncResult>;
+  updateSyncMetadata(patch: SyncMetadataPatch): Promise<SyncMetadata | null>;
 }
 
 const LedgerContext = createContext<LedgerContextValue | null>(null);
@@ -80,40 +118,35 @@ export interface LedgerProviderProps {
 }
 
 export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
-  const [db, setDb] = useState<SqliteExecutor | null>(testDb ?? null);
+  const [ledger, setLedger] = useState<BudgetLedger | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<QuotaSnapshot | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [syncMetadata, setSyncMetadata] = useState<SyncMetadata | null>(null);
   const [pendingCaptures, setPendingCaptures] = useState<readonly LedgerTransaction[]>([]);
   const [todayTransactions, setTodayTransactions] = useState<readonly LedgerTransaction[]>([]);
   const [mutedPackages, setMutedPackages] = useState<readonly MutedPackage[]>([]);
   const [savingsBalance, setSavingsBalance] = useState(0);
   const [insights, setInsights] = useState<InsightsSummary | null>(null);
+  const [insightsWindowDays, setInsightsWindowDays] = useState<7 | 30>(7);
+  const insightsWindowRef = useRef<7 | 30>(7);
   const [undoBanner, setUndoBanner] = useState<UndoBannerState | null>(null);
   const [lastAlert, setLastAlert] = useState<AlertThreshold | null>(null);
-
-  const ledger = useMemo(
-    () => (db ? createBudgetLedger(db) : null),
-    [db]
-  );
-
-  const backupService = useMemo(
-    () => (db ? createBackupService(db) : null),
-    [db]
-  );
 
   const hydrateFromLedger = useCallback(async (activeLedger: BudgetLedger) => {
     // Run rollover settlement before reading savings_ledger, settings, or insights.
     const snap = await activeLedger.getQuotaSnapshot();
-    const [cfg, pending, todayTx, muted, savings, ins] = await Promise.all([
-      activeLedger.getSettings(),
-      activeLedger.getPendingCaptures(),
-      activeLedger.getTodayTransactions(),
-      activeLedger.getMutedPackages(),
-      activeLedger.getSavingsSummary(),
-      activeLedger.getInsightsSummary(7),
-    ]);
+    const [cfg, pending, todayTx, muted, savings, ins, syncMeta] =
+      await Promise.all([
+        activeLedger.getSettings(),
+        activeLedger.getPendingCaptures(),
+        activeLedger.getTodayTransactions(),
+        activeLedger.getMutedPackages(),
+        activeLedger.getSavingsSummary(),
+        activeLedger.getInsightsSummary(insightsWindowRef.current),
+        activeLedger.getSyncMetadata(),
+      ]);
     setSnapshot(snap);
     setSettings(cfg);
     setPendingCaptures(pending);
@@ -121,6 +154,7 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
     setMutedPackages(muted);
     setSavingsBalance(savings.totalBalance);
     setInsights(ins);
+    setSyncMetadata(syncMeta);
   }, []);
 
   useEffect(() => {
@@ -130,19 +164,21 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
       try {
         const executor = testDb ?? (await openExpoSqliteExecutor());
         await migrateDatabase(executor, {
-          enableWal: testDb === undefined,
+          enableWal: testDb === undefined && Platform.OS !== 'web',
           seedDefaultRules: true,
         });
         if (cancelled) return;
-        setDb(executor);
         const activeLedger = createBudgetLedger(executor);
+        setLedger(activeLedger);
         await hydrateFromLedger(activeLedger);
         if (!cancelled) {
           setIsReady(true);
         }
       } catch (err) {
         if (!cancelled) {
-          setInitError(err instanceof Error ? err.message : 'Database initialization failed');
+          setInitError(
+            err instanceof Error ? err.message : 'Database initialization failed'
+          );
         }
       }
     }
@@ -152,6 +188,34 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
       cancelled = true;
     };
   }, [hydrateFromLedger, testDb]);
+
+  useEffect(() => {
+    if (!ledger || !isReady) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void hydrateFromLedger(ledger);
+      }
+    });
+
+    const handleVisibility = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible'
+      ) {
+        void hydrateFromLedger(ledger);
+      }
+    };
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
+    return () => {
+      sub.remove();
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+    };
+  }, [hydrateFromLedger, isReady, ledger]);
 
   useEffect(() => {
     if (!undoBanner) return;
@@ -168,22 +232,22 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
     () => ({
       isReady,
       initError,
-      ledger,
-      backupService,
-      db,
       snapshot,
       settings,
+      syncMetadata,
       pendingCaptures,
       todayTransactions,
       mutedPackages,
       savingsBalance,
       insights,
+      insightsWindowDays,
       undoBanner,
       lastAlert,
       refresh,
       async setBaseQuota(amount: IdrAmount) {
         if (!ledger) return;
         await ledger.setBaseQuota(amount);
+        setLastAlert(null);
         await hydrateFromLedger(ledger);
       },
       async recordManualTransaction(input: ManualTxInput) {
@@ -192,15 +256,21 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
         setLastAlert(res.triggeredAlert);
         await hydrateFromLedger(ledger);
       },
+      async getTransactionById(id: TransactionId) {
+        if (!ledger) return null;
+        return ledger.getTransactionById(id);
+      },
       async updateTransaction(id: TransactionId, patch: UpdateTxPatch) {
         if (!ledger) return { pastDayWarning: false };
         const res = await ledger.updateTransaction(id, patch);
+        setLastAlert(null);
         await hydrateFromLedger(ledger);
         return { pastDayWarning: res.pastDayWarning };
       },
       async deleteTransaction(id: TransactionId) {
         if (!ledger) return { pastDayWarning: false };
         const res = await ledger.deleteTransaction(id);
+        setLastAlert(null);
         await hydrateFromLedger(ledger);
         return { pastDayWarning: res.pastDayWarning };
       },
@@ -210,12 +280,16 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
         undoLabel?: string
       ) {
         if (!ledger) return;
-        await ledger.resolvePendingCapture(tx.id, action);
+        const res = await ledger.resolvePendingCapture(tx.id, action);
+        setLastAlert(res.triggeredAlert);
         if (undoLabel && action.kind !== 'undo') {
           setUndoBanner({
             txId: tx.id,
             label: undoLabel,
             previousBudgetDate: tx.budgetDate,
+            previousAmount: tx.amount,
+            previousType: tx.type,
+            previousCategory: tx.category,
           });
         }
         await hydrateFromLedger(ledger);
@@ -225,16 +299,26 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
         await ledger.resolvePendingCapture(undoBanner.txId, {
           kind: 'undo',
           previousBudgetDate: undoBanner.previousBudgetDate,
+          previousAmount: undoBanner.previousAmount,
+          previousType: undoBanner.previousType,
+          previousCategory: undoBanner.previousCategory,
         });
+        setLastAlert(null);
         setUndoBanner(null);
         await hydrateFromLedger(ledger);
       },
       dismissUndo() {
         setUndoBanner(null);
       },
-      async resolveAskRollover(sourceDate: LocalDate, choice: 'save' | 'accumulate') {
+      async resolveAskRollover(
+        sourceDate: LocalDate,
+        choice: 'save' | 'accumulate'
+      ) {
         if (!ledger) return;
         await ledger.resolveAskRollover(sourceDate, choice);
+        if (choice === 'accumulate') {
+          setLastAlert(null);
+        }
         await hydrateFromLedger(ledger);
       },
       async mutePackage(pkg: PackageName) {
@@ -252,24 +336,68 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
         await ledger.updateSettings(patch);
         await hydrateFromLedger(ledger);
       },
-      async adjustSavings(entryType: 'adjustment' | 'withdrawal', delta: SignedIdrDelta) {
+      async adjustSavings(
+        entryType: 'adjustment' | 'withdrawal',
+        delta: SignedIdrDelta
+      ) {
         if (!ledger) return;
         await ledger.recordSavingsAdjustment(entryType, delta);
         await hydrateFromLedger(ledger);
       },
       async loadInsights(days: 7 | 30) {
+        insightsWindowRef.current = days;
+        setInsightsWindowDays(days);
         if (!ledger) return null;
         const summary = await ledger.getInsightsSummary(days);
         setInsights(summary);
         return summary;
       },
+      async getTransactionsByBucket(
+        filter: BucketFilter,
+        page: number,
+        pageSize?: number
+      ) {
+        if (!ledger) {
+          return { items: [], totalCount: 0, page, pageSize: pageSize ?? 20 };
+        }
+        return ledger.getTransactionsByBucket(filter, page, pageSize);
+      },
+      async exportEncryptedBackup(passphrase: string) {
+        if (!ledger) {
+          throw new Error('Ledger is not initialized');
+        }
+        return ledger.exportEncryptedBackup(passphrase);
+      },
+      async restoreEncryptedBackup(blob: Uint8Array, passphrase: string) {
+        if (!ledger) {
+          throw new Error('Ledger is not initialized');
+        }
+        const res = await ledger.restoreEncryptedBackup(blob, passphrase);
+        setLastAlert(null);
+        setUndoBanner(null);
+        await hydrateFromLedger(ledger);
+        return res;
+      },
+      async syncRemoteRules(manifestUrl: string) {
+        if (!ledger) {
+          throw new Error('Ledger is not initialized');
+        }
+        const res = await ledger.syncRemoteRules(manifestUrl);
+        await hydrateFromLedger(ledger);
+        return res;
+      },
+      async updateSyncMetadata(patch: SyncMetadataPatch) {
+        if (!ledger) return null;
+        const updated = await ledger.updateSyncMetadata(patch);
+        setSyncMetadata(updated);
+        return updated;
+      },
     }),
     [
-      backupService,
-      db,
       hydrateFromLedger,
       initError,
       insights,
+      insightsWindowDays,
       isReady,
       lastAlert,
       ledger,
@@ -279,12 +407,15 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
       savingsBalance,
       settings,
       snapshot,
+      syncMetadata,
       todayTransactions,
       undoBanner,
     ]
   );
 
-  return <LedgerContext.Provider value={value}>{children}</LedgerContext.Provider>;
+  return (
+    <LedgerContext.Provider value={value}>{children}</LedgerContext.Provider>
+  );
 }
 
 export function useLedger(): LedgerContextValue {

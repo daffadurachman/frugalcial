@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { formatIdr, parseIdrAmount } from '../src/domain/idr';
@@ -18,12 +18,20 @@ export interface OnboardingScreenProps {
 
 export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
   const router = useRouter();
-  const { isReady, setBaseQuota, updateSettings } = useLedger();
+  const { isReady, settings, setBaseQuota, updateSettings } = useLedger();
   const [digits, setDigits] = useState('100000');
+  const initializedRef = useRef(false);
   const [monthlyInput, setMonthlyInput] = useState('');
   const [showHelper, setShowHelper] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (isReady && settings && !initializedRef.current) {
+      initializedRef.current = true;
+      setDigits(String(settings.base_daily_allocation));
+    }
+  }, [isReady, settings]);
 
   const numericValue = Number(digits.replace(/\D/g, '')) || 0;
 
@@ -41,7 +49,9 @@ export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) 
       const valid = parseIdrAmount(numericValue);
       setErrorMsg(null);
       setSaving(true);
-      await updateSettings({ rollover_mode: 'save' });
+      if (!settings?.onboarding_completed) {
+        await updateSettings({ rollover_mode: 'save' });
+      }
       await setBaseQuota(valid);
       if (onComplete) {
         onComplete();
