@@ -7,6 +7,7 @@ import { DateStrip } from '../DateStrip';
 import { ConfirmationCard } from '../ConfirmationCard';
 import { TransactionRow } from '../TransactionRow';
 import { QuickAmountInput } from '../QuickAmountInput';
+import { applyKeypadDigit, NumericKeypad } from '../NumericKeypad';
 import { SpendingPeakChart } from '../SpendingPeakChart';
 import { parseIdrAmount } from '../../domain/idr';
 import { parseLocalDate, parseLocalHour } from '../../domain/dates';
@@ -235,17 +236,66 @@ describe('Accessibility scaling & core Botanical components', () => {
     expect(getByTestId('transaction-row-wrapped')).toBeTruthy();
   });
 
-  test('QuickAmountInput applies preset IDR chips cleanly', async () => {
+  test('NumericKeypad applyKeypadDigit prevents leading zeros and clamps MAX_IDR_AMOUNT overflow', async () => {
+    expect(applyKeypadDigit('', '000')).toBe('');
+    expect(applyKeypadDigit('', '0')).toBe('');
+    expect(applyKeypadDigit('25', '000')).toBe('25000');
+    expect(applyKeypadDigit('25000', 'backspace')).toBe('2500');
+    expect(applyKeypadDigit('25000', 'clear')).toBe('');
+    expect(applyKeypadDigit('999999999999', '000')).toBe('999999999999');
+    expect(applyKeypadDigit('99999999999', '9')).toBe('999999999999');
+    expect(applyKeypadDigit('999999999999', '1')).toBe('999999999999');
+
+    const onKeyPress = jest.fn();
+    const view = await render(<NumericKeypad onKeyPress={onKeyPress} />);
+    await fireEvent.press(view.getByText('2'));
+    await fireEvent.press(view.getByText('5'));
+    await fireEvent.press(view.getByText('000'));
+    expect(onKeyPress).toHaveBeenNthCalledWith(1, '2');
+    expect(onKeyPress).toHaveBeenNthCalledWith(2, '5');
+    expect(onKeyPress).toHaveBeenNthCalledWith(3, '000');
+  });
+
+  test('QuickAmountInput renders live Hero Rp, quota impact preview (Aman -> Overbudget), additive chips, and Ulang', async () => {
     const onChange = jest.fn();
-    const { getByText } = await render(
-      <QuickAmountInput value="10000" onChangeValue={onChange} fontScale={1} />
+    const snapshot = makeSnapshot({
+      baseAllocation: parseIdrAmount(100_000),
+      effectiveAllocation: 100_000,
+      spent: 25_000,
+      remaining: 75_000,
+    });
+
+    const normalView = await render(
+      <QuickAmountInput
+        value="25000"
+        onChangeValue={onChange}
+        fontScale={1}
+        quotaSnapshot={snapshot}
+        txType="expense"
+      />
     );
+    expect(normalView.getByText('25.000')).toBeTruthy();
+    expect(normalView.getByText('Sisa kuota nanti: Rp50.000 (50%)')).toBeTruthy();
 
-    await fireEvent.press(getByText('+5rb'));
-    expect(onChange).toHaveBeenCalledWith('15000');
+    await fireEvent.press(normalView.getByText('+5rb'));
+    expect(onChange).toHaveBeenCalledWith('30000');
 
-    await fireEvent.press(getByText('+25rb'));
-    expect(onChange).toHaveBeenCalledWith('35000');
+    await fireEvent.press(normalView.getByText('+25rb'));
+    expect(onChange).toHaveBeenCalledWith('50000');
+
+    await fireEvent.press(normalView.getByText('Ulang'));
+    expect(onChange).toHaveBeenCalledWith('');
+
+    const overView = await render(
+      <QuickAmountInput
+        value="100000"
+        onChangeValue={onChange}
+        fontScale={1}
+        quotaSnapshot={snapshot}
+        txType="expense"
+      />
+    );
+    expect(overView.getByText('Akan Overbudget Rp25.000')).toBeTruthy();
   });
 
   test('SpendingPeakChart highlights peak bucket and fires drill-down callback', async () => {

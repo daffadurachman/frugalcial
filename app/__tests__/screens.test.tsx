@@ -215,24 +215,43 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
     });
   });
 
-  test('SCR-03 Quick Add records Rp15.000 cash expense in <=3 steps', async () => {
+  test('SCR-03 Quick Add records Rp15.000 via chip and Rp25.000 via 000 keypad in <=3 taps with Title Case categories', async () => {
     const db = createNodeSqliteExecutor(':memory:');
     await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
     const onSaved = jest.fn();
 
-    const { getByText } = await render(
+    const chipView = await render(
       <LedgerProvider testDb={db}>
         <AddTransactionScreen onSaved={onSaved} />
       </LedgerProvider>
     );
 
-    await waitFor(() => expect(getByText('+15rb')).toBeTruthy());
-    await fireEvent.press(getByText('+15rb'));
-    await fireEvent.press(getByText('Simpan Transaksi'));
+    await waitFor(() => expect(chipView.getByText('+15rb')).toBeTruthy());
+    expect(chipView.getByText('Jajan')).toBeTruthy();
+    expect(chipView.getByText('Makan')).toBeTruthy();
+    await fireEvent.press(chipView.getByText('+15rb'));
+    await fireEvent.press(chipView.getByText('Simpan Pengeluaran'));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     const ledger = createBudgetLedger(db);
     expect((await ledger.getQuotaSnapshot()).spent).toBe(15_000);
+
+    // Keypad 000 shortcut: 2 -> 5 -> 000 -> Simpan Pengeluaran adds Rp25.000
+    const onSavedKeypad = jest.fn();
+    const keypadView = await render(
+      <LedgerProvider testDb={db}>
+        <AddTransactionScreen onSaved={onSavedKeypad} />
+      </LedgerProvider>
+    );
+    await waitFor(() => expect(keypadView.getByText('000')).toBeTruthy());
+    await fireEvent.press(keypadView.getByText('2'));
+    await fireEvent.press(keypadView.getByText('5'));
+    await fireEvent.press(keypadView.getByText('000'));
+    expect(keypadView.getByText('25.000')).toBeTruthy();
+    await fireEvent.press(keypadView.getByText('Simpan Pengeluaran'));
+
+    await waitFor(() => expect(onSavedKeypad).toHaveBeenCalledTimes(1));
+    expect((await ledger.getQuotaSnapshot()).spent).toBe(40_000);
   });
 
   test('SCR-04 Insights displays peak chart and adjusts Safe Savings', async () => {
