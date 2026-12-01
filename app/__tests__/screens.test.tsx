@@ -84,7 +84,7 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/onboarding'));
   });
 
-  test('SCR-02 Home caps pending cards to 2 + expander, shows Android 13+ guide & non-blocking ask banner, and triggers 5s Undo', async () => {
+  test('SCR-02 Home caps pending cards to 2 + expander, shows Android 13+ guide & non-blocking ask banner, and triggers 5s Urungkan', async () => {
     const db = createNodeSqliteExecutor(':memory:');
     await migrateDatabase(db, { enableWal: false, seedDefaultRules: true });
     const ledger = createBudgetLedger(db);
@@ -107,7 +107,7 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
       );
     }
 
-    const { getByText, getAllByText, queryByText } = await render(
+    const { getByText, getAllByText, queryByText, getByTestId } = await render(
       <LedgerProvider testDb={db}>
         <HomeScreen
           androidBridgeOverride={{
@@ -125,24 +125,33 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
     );
 
     await waitFor(() => expect(getByText('100%')).toBeTruthy());
-    // Non-blocking ask banner visible alongside main Token Bar
+    // Scroll clearance above floating nav >= 96dp
+    const scroll = getByTestId('home-scroll');
+    const contentStyle = Array.isArray(scroll.props.contentContainerStyle)
+      ? Object.assign({}, ...scroll.props.contentContainerStyle)
+      : scroll.props.contentContainerStyle;
+    expect(contentStyle.paddingBottom).toBeGreaterThanOrEqual(96);
+
+    // Non-blocking ask banner visible alongside Pocket Card
     expect(getByText(/Sisa kemarin Rp100\.000/)).toBeTruthy();
     // Android 13+ Restricted Settings 2-step unlock card visible
     expect(getByText(/Allow restricted settings/i)).toBeTruthy();
-    // Pending cards capped at 2 + "+1 pending" expander
-    expect(getByText('+1 pending')).toBeTruthy();
+    // Pending cards capped at 2 + "+1 menunggu" expander (zero legacy English)
+    expect(getByText('+1 menunggu')).toBeTruthy();
+    expect(queryByText('+1 pending')).toBeNull();
+    expect(queryByText(/100% quota available/i)).toBeNull();
     expect(queryByText('Bank 1')).toBeNull();
 
     // Expand shows the 3rd card
-    await fireEvent.press(getByText('+1 pending'));
+    await fireEvent.press(getByText('+1 menunggu'));
     expect(getByText('Bank 1')).toBeTruthy();
 
-    // Confirming triggers 5-second Undo snackbar
-    const confirmButtons = getAllByText('Confirm');
+    // Confirming triggers 5-second Urungkan snackbar
+    const confirmButtons = getAllByText('Konfirmasi');
     await fireEvent.press(confirmButtons[0]!);
-    await waitFor(() => expect(getByText('Undo')).toBeTruthy());
+    await waitFor(() => expect(getByText('Urungkan')).toBeTruthy());
 
-    // Also test cross-day pending capture choice ("Masuk kuota hari ini" vs "Catat di YYYY-MM-DD").
+    // Cross-day pending capture choice ("Masuk kuota hari ini" vs "Catat di YYYY-MM-DD")
     const crossDayPending = await ledger.insertCapturedNotification(
       {
         amount: parseIdrAmount(12_000),
@@ -161,10 +170,49 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
         <HomeScreen />
       </LedgerProvider>
     );
-    await waitFor(() => expect(crossView.getByText('+1 pending')).toBeTruthy());
-    await fireEvent.press(crossView.getByText('+1 pending'));
+    await waitFor(() => expect(crossView.getByText('+1 menunggu')).toBeTruthy());
+    await fireEvent.press(crossView.getByText('+1 menunggu'));
     await waitFor(() => expect(crossView.getByText('CrossDayBank')).toBeTruthy());
     await fireEvent.press(crossView.getByText(/Catat di /));
+  });
+
+  test('SCR-02 Home renders actionable empty state quick presets and yesterday Safe Savings rollover celebration', async () => {
+    mockPush.mockClear();
+    const db = createNodeSqliteExecutor(':memory:');
+    await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
+    const ledger = createBudgetLedger(db);
+    const yesterday = new Date(Date.now() - 86_400_000);
+    await ledger.updateSettings({ rollover_mode: 'save' });
+    await ledger.setBaseQuota(parseIdrAmount(100_000), yesterday);
+    await ledger.recordManualTransaction(
+      { amount: parseIdrAmount(75_000), type: 'expense', category: 'makan' },
+      yesterday
+    );
+
+    const view = await render(
+      <LedgerProvider testDb={db}>
+        <HomeScreen />
+      </LedgerProvider>
+    );
+
+    await waitFor(() =>
+      expect(view.getByText('Kuota hari ini masih utuh 100%')).toBeTruthy()
+    );
+    expect(
+      view.getByText(/Kemarin hemat Rp25\.000 — masuk Safe Savings!/)
+    ).toBeTruthy();
+    expect(view.getByText('+ Catat Pengeluaran')).toBeTruthy();
+
+    await fireEvent.press(view.getByText('Kopi Rp20rb'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/add-transaction',
+      params: {
+        type: 'expense',
+        presetAmount: '20000',
+        presetCategory: 'jajan',
+        presetNote: 'Kopi',
+      },
+    });
   });
 
   test('SCR-03 Quick Add records Rp15.000 cash expense in <=3 steps', async () => {
