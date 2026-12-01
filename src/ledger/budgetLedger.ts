@@ -29,12 +29,15 @@ import {
   asTransactionId,
   type AlertThreshold,
   type AppSettings,
+  type DayStripItem,
+  type HabitSummary,
   type IdrAmount,
   type LedgerTransaction,
   type LocalDate,
   type LocalHour,
   type MutedPackage,
   type PackageName,
+  type PulseDayDatum,
   type QuotaSnapshot,
   type RolloverResolution,
   type SavingsLedgerEntry,
@@ -188,6 +191,7 @@ export interface BudgetLedger {
     now?: Date
   ): Promise<number>;
   getInsightsSummary(days: 7 | 30, now?: Date): Promise<InsightsSummary>;
+  getHabitSummary(now?: Date): Promise<HabitSummary>;
   getTransactionsByBucket(
     filter: BucketFilter,
     page: number,
@@ -1257,6 +1261,140 @@ export function createBudgetLedger(
         hourlyBuckets,
         peakDay,
         peakHour,
+      };
+    },
+
+    async getHabitSummary(now: Date = new Date()): Promise<HabitSummary> {
+      const today = toLocalDate(now);
+      const start14 = addDaysLocalDate(today, -13);
+      const yesterday = addDaysLocalDate(today, -1);
+      const todayStartMs = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        0,
+        0,
+        0,
+        0
+      ).getTime();
+
+      const [budgetRows, spendRows, recentRollover] = await Promise.all([
+        db.getAll<{
+          date: string;
+          base_allocation: number;
+          carryover_amount: number;
+        }>(
+          `SELECT date, base_allocation, carryover_amount
+           FROM daily_budgets
+           WHERE date >= ? AND date <= ?`,
+          [start14, today]
+        ),
+        db.getAll<{ date: string; total: number }>(
+          `SELECT budget_date AS date, COALESCE(SUM(amount), 0) AS total
+           FROM transactions
+           WHERE budget_date >= ? AND budget_date <= ? AND confirmed = 1 AND type = 'expense'
+           GROUP BY budget_date`,
+          [start14, today]
+        ),
+        db.getFirst<{ source_date: string; amount: number }>(
+          `SELECT source_date, amount
+           FROM savings_ledger
+           WHERE entry_type = 'rollover' AND amount > 0
+             AND (source_date = ? OR created_at_ms >= ?)
+           ORDER BY created_at_ms DESC
+           LIMIT 1`,
+          [yesterday, todayStartMs]
+        ),
+      ]);
+
+      const budgetMap = new Map<string, number>();
+      for (const row of budgetRows) {
+        budgetMap.set(row.date, row.base_allocation + row.carryover_amount);
+      }
+      const spendMap = new Map<string, number>();
+      let maxSpend14 = 0;
+      for (const row of spendRows) {
+        spendMap.set(row.date, row.total);
+        if (row.total > maxSpend14) {
+          maxSpend14 = row.total;
+        }
+      }
+
+      const fiveDayStrip: DayStripItem[] = [-3, -2, -1, 0, 1].map((offset) => {
+        const date = addDaysLocalDate(today, offset);
+        const isToday = offset === 0;
+        const isFuture = offset > 0;
+        const effectiveAllocation = budgetMap.get(date) ?? null;
+        const spent = spendMap.get(date) ?? 0;
+
+        let status: DayStripItem['status'] = 'none';
+        if (!isFuture && effectiveAllocation !== null) {
+          status = spent > effectiveAllocation ? 'overbudget' : 'controlled';
+        }
+
+        return {
+          date,
+          isToday,
+          isFuture,
+          status,
+          spent,
+          effectiveAllocation,
+        };
+      });
+
+      let trackedDaysLast7 = 0;
+      let controlledDaysLast7 = 0;
+      for (let offset = -6; offset <= 0; offset += 1) {
+        const date = addDaysLocalDate(today, offset);
+        const effectiveAllocation = budgetMap.get(date);
+        if (effectiveAllocation !== undefined) {
+          trackedDaysLast7 += 1;
+          const spent = spendMap.get(date) ?? 0;
+          if (spent <= effectiveAllocation) {
+            controlledDaysLast7 += 1;
+          }
+        }
+      }
+
+      const pulse14Days: PulseDayDatum[] = [];
+      for (let offset = -13; offset <= 0; offset += 1) {
+        const date = addDaysLocalDate(today, offset);
+        const spent = spendMap.get(date) ?? 0;
+        const effectiveAllocation = budgetMap.get(date);
+        let level: PulseDayDatum['level'] = 0;
+
+        if (spent > 0) {
+          if (effectiveAllocation && effectiveAllocation > 0) {
+            const ratio = spent / effectiveAllocation;
+            if (ratio <= 0.35) level = 1;
+            else if (ratio <= 0.7) level = 2;
+            else if (ratio <= 1.0) level = 3;
+            else level = 4;
+          } else if (maxSpend14 > 0) {
+            const ratio = spent / maxSpend14;
+            if (ratio <= 0.25) level = 1;
+            else if (ratio <= 0.55) level = 2;
+            else if (ratio <= 0.85) level = 3;
+            else level = 4;
+          } else {
+            level = 1;
+          }
+        }
+
+        pulse14Days.push({ date, spent, level });
+      }
+
+      return {
+        fiveDayStrip,
+        controlledDaysLast7,
+        trackedDaysLast7,
+        pulse14Days,
+        recentSavedRollover: recentRollover
+          ? {
+              sourceDate: parseLocalDate(recentRollover.source_date),
+              amount: recentRollover.amount,
+            }
+          : null,
       };
     },
 

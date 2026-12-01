@@ -95,6 +95,34 @@ export interface AppSettings {
   readonly onboarding_completed: boolean;
   readonly last_alert_date_20: LocalDate | null;
   readonly last_alert_date_0: LocalDate | null;
+  readonly privacy_mask_enabled: boolean;
+  readonly peak_reminder_enabled: boolean;
+}
+
+export interface DayStripItem {
+  readonly date: LocalDate;
+  readonly isToday: boolean;
+  readonly isFuture: boolean;
+  readonly status: 'none' | 'controlled' | 'overbudget';
+  readonly spent: number;
+  readonly effectiveAllocation: number | null;
+}
+
+export interface PulseDayDatum {
+  readonly date: LocalDate;
+  readonly spent: number;
+  readonly level: 0 | 1 | 2 | 3 | 4;
+}
+
+export interface HabitSummary {
+  readonly fiveDayStrip: readonly DayStripItem[];
+  readonly controlledDaysLast7: number;
+  readonly trackedDaysLast7: number;
+  readonly pulse14Days: readonly PulseDayDatum[];
+  readonly recentSavedRollover: {
+    readonly sourceDate: LocalDate;
+    readonly amount: number;
+  } | null;
 }
 
 export interface SyncMetadata {

@@ -47,6 +47,8 @@ export const AppSettingsSchema = z.object({
   onboarding_completed: z.boolean(),
   last_alert_date_20: LocalDateStringSchema.nullable(),
   last_alert_date_0: LocalDateStringSchema.nullable(),
+  privacy_mask_enabled: z.boolean(),
+  peak_reminder_enabled: z.boolean(),
 });
 
 function parseBooleanString(raw: string | undefined, fallback: boolean): boolean {
@@ -83,6 +85,8 @@ export function parseAppSettingsKV(
     onboarding_completed: parseBooleanString(kv.onboarding_completed, false),
     last_alert_date_20: parseOptionalLocalDate(kv.last_alert_date_20),
     last_alert_date_0: parseOptionalLocalDate(kv.last_alert_date_0),
+    privacy_mask_enabled: parseBooleanString(kv.privacy_mask_enabled, false),
+    peak_reminder_enabled: parseBooleanString(kv.peak_reminder_enabled, false),
   };
 
   return AppSettingsSchema.parse(candidate) as AppSettings;
@@ -102,6 +106,8 @@ export function serializeAppSettingsKV(
     onboarding_completed: String(settings.onboarding_completed),
     last_alert_date_20: settings.last_alert_date_20 ?? '',
     last_alert_date_0: settings.last_alert_date_0 ?? '',
+    privacy_mask_enabled: String(settings.privacy_mask_enabled),
+    peak_reminder_enabled: String(settings.peak_reminder_enabled),
   };
 }
 

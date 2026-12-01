@@ -27,6 +27,7 @@ import {
 import type {
   AlertThreshold,
   AppSettings,
+  HabitSummary,
   IdrAmount,
   LedgerTransaction,
   LocalDate,
@@ -60,6 +61,7 @@ export interface LedgerContextValue {
   readonly mutedPackages: readonly MutedPackage[];
   readonly savingsBalance: number;
   readonly insights: InsightsSummary | null;
+  readonly habitSummary: HabitSummary | null;
   readonly insightsWindowDays: 7 | 30;
   readonly undoBanner: UndoBannerState | null;
   readonly lastAlert: AlertThreshold | null;
@@ -129,6 +131,7 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
   const [mutedPackages, setMutedPackages] = useState<readonly MutedPackage[]>([]);
   const [savingsBalance, setSavingsBalance] = useState(0);
   const [insights, setInsights] = useState<InsightsSummary | null>(null);
+  const [habitSummary, setHabitSummary] = useState<HabitSummary | null>(null);
   const [insightsWindowDays, setInsightsWindowDays] = useState<7 | 30>(7);
   const insightsWindowRef = useRef<7 | 30>(7);
   const [undoBanner, setUndoBanner] = useState<UndoBannerState | null>(null);
@@ -137,7 +140,7 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
   const hydrateFromLedger = useCallback(async (activeLedger: BudgetLedger) => {
     // Run rollover settlement before reading savings_ledger, settings, or insights.
     const snap = await activeLedger.getQuotaSnapshot();
-    const [cfg, pending, todayTx, muted, savings, ins, syncMeta] =
+    const [cfg, pending, todayTx, muted, savings, ins, habit, syncMeta] =
       await Promise.all([
         activeLedger.getSettings(),
         activeLedger.getPendingCaptures(),
@@ -145,6 +148,7 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
         activeLedger.getMutedPackages(),
         activeLedger.getSavingsSummary(),
         activeLedger.getInsightsSummary(insightsWindowRef.current),
+        activeLedger.getHabitSummary(),
         activeLedger.getSyncMetadata(),
       ]);
     setSnapshot(snap);
@@ -154,6 +158,7 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
     setMutedPackages(muted);
     setSavingsBalance(savings.totalBalance);
     setInsights(ins);
+    setHabitSummary(habit);
     setSyncMetadata(syncMeta);
   }, []);
 
@@ -240,6 +245,7 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
       mutedPackages,
       savingsBalance,
       insights,
+      habitSummary,
       insightsWindowDays,
       undoBanner,
       lastAlert,
@@ -395,6 +401,7 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
     }),
     [
       hydrateFromLedger,
+      habitSummary,
       initError,
       insights,
       insightsWindowDays,
