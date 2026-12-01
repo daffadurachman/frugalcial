@@ -1,15 +1,23 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Slot, Tabs, usePathname, useRouter } from 'expo-router';
-import { BarChart3, SlidersHorizontal, Wallet } from 'lucide-react-native';
-import { MIN_TOUCH_TARGET } from '../../src/ui/accessibility';
-import { COLORS, RADIUS, SPACING } from '../../src/ui/theme';
+import {
+  DesktopSideRail,
+  FloatingNavPill,
+  TAB_ITEMS,
+  type TabRouteName,
+} from '../../src/components/FloatingNavShell';
+import { COLORS } from '../../src/ui/theme';
 
-const NAV_ITEMS = [
-  { href: '/(tabs)', match: '/', title: 'Kuota', Icon: Wallet },
-  { href: '/(tabs)/insights', match: '/insights', title: 'Analitik', Icon: BarChart3 },
-  { href: '/(tabs)/settings', match: '/settings', title: 'Setelan', Icon: SlidersHorizontal },
-] as const;
+function resolveRouteFromPath(pathname: string): TabRouteName {
+  if (pathname.includes('insights')) return 'insights';
+  if (pathname.includes('settings')) return 'settings';
+  return 'index';
+}
+
+function routeToHref(route: TabRouteName) {
+  return TAB_ITEMS.find((item) => item.route === route)?.href ?? '/(tabs)';
+}
 
 export default function TabsLayout() {
   const { width } = useWindowDimensions();
@@ -18,38 +26,14 @@ export default function TabsLayout() {
   const isWide = width >= 768;
 
   if (isWide) {
+    const activeRoute = resolveRouteFromPath(pathname);
     return (
       <View style={styles.desktopShell}>
-        <View style={styles.rail}>
-          <Text style={styles.brandTitle}>Frugalcial</Text>
-          <View style={styles.railList}>
-            {NAV_ITEMS.map(({ href, match, title, Icon }) => {
-              const active = pathname === match || pathname === href;
-              return (
-                <Pressable
-                  key={href}
-                  onPress={() => router.replace(href)}
-                  style={[styles.railItem, active && styles.railItemActive]}
-                  accessibilityRole="button"
-                >
-                  <Icon
-                    size={18}
-                    strokeWidth={1.5}
-                    color={active ? COLORS.textPrimary : COLORS.textMuted}
-                  />
-                  <Text
-                    style={[
-                      styles.railLabel,
-                      active && styles.railLabelActive,
-                    ]}
-                  >
-                    {title}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
+        <DesktopSideRail
+          activeRoute={activeRoute}
+          onSelectTab={(route) => router.replace(routeToHref(route))}
+          onPressAdd={() => router.push('/add-transaction')}
+        />
         <View style={styles.contentPane}>
           <Slot />
         </View>
@@ -61,37 +45,25 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: COLORS.textPrimary,
-        tabBarInactiveTintColor: COLORS.textMuted,
-        tabBarStyle: {
-          backgroundColor: COLORS.bgSurface,
-          borderTopColor: COLORS.borderHairline,
-        },
+        sceneStyle: { backgroundColor: COLORS.sageCanvas },
+      }}
+      tabBar={({ state }) => {
+        const current = state.routes[state.index]?.name;
+        const activeRoute: TabRouteName =
+          current === 'insights' || current === 'settings' ? current : 'index';
+
+        return (
+          <FloatingNavPill
+            activeRoute={activeRoute}
+            onSelectTab={(route) => router.replace(routeToHref(route))}
+            onPressAdd={() => router.push('/add-transaction')}
+          />
+        );
       }}
     >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Kuota',
-          tabBarIcon: ({ color }) => <Wallet size={18} strokeWidth={1.5} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="insights"
-        options={{
-          title: 'Analitik',
-          tabBarIcon: ({ color }) => <BarChart3 size={18} strokeWidth={1.5} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          title: 'Setelan',
-          tabBarIcon: ({ color }) => (
-            <SlidersHorizontal size={18} strokeWidth={1.5} color={color} />
-          ),
-        }}
-      />
+      <Tabs.Screen name="index" options={{ title: 'Kuota' }} />
+      <Tabs.Screen name="insights" options={{ title: 'Analitik' }} />
+      <Tabs.Screen name="settings" options={{ title: 'Setelan' }} />
     </Tabs>
   );
 }
@@ -100,46 +72,10 @@ const styles = StyleSheet.create({
   desktopShell: {
     flex: 1,
     flexDirection: 'row',
-    backgroundColor: COLORS.bgCanvas,
-  },
-  rail: {
-    width: 224,
-    backgroundColor: COLORS.bgSurface,
-    borderRightWidth: 1,
-    borderRightColor: COLORS.borderHairline,
-    padding: SPACING.lg,
-    gap: SPACING.lg,
-  },
-  brandTitle: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-    paddingHorizontal: SPACING.sm,
-  },
-  railList: {
-    gap: SPACING.xs,
-  },
-  railItem: {
-    minHeight: MIN_TOUCH_TARGET,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.sm,
-  },
-  railItemActive: {
-    backgroundColor: COLORS.bgSubtle,
-  },
-  railLabel: {
-    fontSize: 14,
-    color: COLORS.textSecondary,
-    fontWeight: '500',
-  },
-  railLabelActive: {
-    color: COLORS.textPrimary,
-    fontWeight: '600',
+    backgroundColor: COLORS.sageCanvas,
   },
   contentPane: {
     flex: 1,
+    backgroundColor: COLORS.sageCanvas,
   },
 });
