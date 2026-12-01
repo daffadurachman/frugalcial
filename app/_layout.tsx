@@ -1,29 +1,57 @@
 import React from 'react';
 import { Stack } from 'expo-router';
+import { useFonts } from 'expo-font';
+import {
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+} from '@expo-google-fonts/plus-jakarta-sans';
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+} from '@expo-google-fonts/inter';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LedgerProvider } from '../src/ui/LedgerProvider';
-import { COLORS } from '../src/ui/theme';
+import { COLORS, FONTS } from '../src/ui/theme';
+
+export const BUNDLED_FONTS = {
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+} as const;
 
 export default function RootLayout() {
+  // Non-blocking offline font registration: UI renders immediately with system fallback
+  // and upgrades seamlessly once bundled assets hydrate (< 1.5s cold start).
+  useFonts(BUNDLED_FONTS);
+
   return (
     <SafeAreaProvider>
       <LedgerProvider>
         <Stack
           screenOptions={{
-            headerStyle: { backgroundColor: COLORS.bgCanvas },
-            headerTintColor: COLORS.textPrimary,
+            headerStyle: { backgroundColor: COLORS.sageCanvas },
+            headerTintColor: COLORS.inkPrimary,
+            headerTitleStyle: { fontFamily: FONTS.headingBold },
             headerShadowVisible: false,
-            contentStyle: { backgroundColor: COLORS.bgCanvas },
+            contentStyle: { backgroundColor: COLORS.sageCanvas },
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen
             name="onboarding"
-            options={{ title: 'Atur Kuota Harian', headerBackVisible: false }}
+            options={{ headerShown: false }}
           />
           <Stack.Screen
             name="add-transaction"
-            options={{ title: 'Catat Transaksi', presentation: 'modal' }}
+            options={{
+              headerShown: false,
+              presentation: 'modal',
+            }}
           />
         </Stack>
       </LedgerProvider>
