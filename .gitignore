@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+dist/
+web-build/
+android/
+ios/
+.superpowers/
+.worktrees/
+*.log
+npm-debug.log*
+.DS_Store
+coverage/
