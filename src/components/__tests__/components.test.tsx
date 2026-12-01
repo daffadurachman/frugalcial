@@ -3,6 +3,7 @@ import { describe, expect, jest, test } from '@jest/globals';
 import { render, fireEvent } from '@testing-library/react-native';
 import { computeEffectiveFontScale } from '../../ui/accessibility';
 import { TokenProgressBar } from '../TokenProgressBar';
+import { DateStrip } from '../DateStrip';
 import { ConfirmationCard } from '../ConfirmationCard';
 import { TransactionRow } from '../TransactionRow';
 import { QuickAmountInput } from '../QuickAmountInput';
@@ -12,6 +13,7 @@ import { parseLocalDate, parseLocalHour } from '../../domain/dates';
 import {
   asPackageName,
   asTransactionId,
+  type DayStripItem,
   type NotificationTransaction,
   type QuotaSnapshot,
 } from '../../domain/types';
@@ -56,7 +58,7 @@ function makePendingTx(
   };
 }
 
-describe('Accessibility scaling & core components', () => {
+describe('Accessibility scaling & core Botanical components', () => {
   test('computeEffectiveFontScale caps stacked scaling at 1.5x', () => {
     expect(computeEffectiveFontScale(1.0, 'normal')).toBe(1.0);
     expect(computeEffectiveFontScale(1.0, 'large')).toBe(1.2);
@@ -64,16 +66,50 @@ describe('Accessibility scaling & core components', () => {
     expect(computeEffectiveFontScale(1.4, 'xlarge')).toBe(1.5);
   });
 
-  test('TokenProgressBar renders remaining IDR, carryover breakdown, 1% floor, and overspend label', async () => {
+  test('TokenProgressBar renders Pocket Card hero IDR, Safe Savings badge, privacy mask, Overbudget label, and quick actions', async () => {
+    const onTogglePrivacy = jest.fn();
+    const onPressExpense = jest.fn();
+    const onPressIncome = jest.fn();
+
     const baseView = await render(
       <TokenProgressBar
-        snapshot={makeSnapshot({ carryoverAmount: 20_000, effectiveAllocation: 120_000, remaining: 95_000, displayPercent: 79 })}
+        snapshot={makeSnapshot({
+          carryoverAmount: 20_000,
+          effectiveAllocation: 120_000,
+          remaining: 95_000,
+          displayPercent: 79,
+        })}
         fontScale={1}
+        savingsBalance={185_000}
+        privacyMasked={false}
+        onTogglePrivacy={onTogglePrivacy}
+        onPressExpense={onPressExpense}
+        onPressIncome={onPressIncome}
       />
     );
+    expect(baseView.getByText('Aman')).toBeTruthy();
     expect(baseView.getByText('79%')).toBeTruthy();
-    expect(baseView.getByText('Rp95.000')).toBeTruthy();
+    expect(baseView.getByText('95.000')).toBeTruthy();
+    expect(baseView.getByText(/Safe Savings Rp185\.000/)).toBeTruthy();
     expect(baseView.getByText(/Rp100\.000 \+ Rp20\.000 sisa kemarin/)).toBeTruthy();
+
+    await fireEvent.press(baseView.getByTestId('privacy-toggle-btn'));
+    expect(onTogglePrivacy).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(baseView.getByText('Pengeluaran'));
+    expect(onPressExpense).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(baseView.getByText('Pemasukan'));
+    expect(onPressIncome).toHaveBeenCalledTimes(1);
+
+    const maskedView = await render(
+      <TokenProgressBar
+        snapshot={makeSnapshot({ remaining: 95_000, displayPercent: 79 })}
+        fontScale={1}
+        privacyMasked
+      />
+    );
+    expect(maskedView.getByText('Rp ••••••')).toBeTruthy();
 
     const overspentView = await render(
       <TokenProgressBar
@@ -89,10 +125,32 @@ describe('Accessibility scaling & core components', () => {
       />
     );
     expect(overspentView.getByText('0%')).toBeTruthy();
-    expect(overspentView.getByText('120% terpakai — Over by Rp20.000')).toBeTruthy();
+    expect(overspentView.getByText('Overbudget')).toBeTruthy();
+    expect(overspentView.getByText('120% terpakai — Overbudget Rp20.000')).toBeTruthy();
   });
 
-  test('ConfirmationCard shows snippet, cross-day choice, vertical stack on 360dp@1.35x, and same-day Confirm', async () => {
+  test('DateStrip renders 5 day pills, highlights today in Matcha Pill, and displays non-punitive 7-day ratio', async () => {
+    const items: DayStripItem[] = [
+      { date: parseLocalDate('2026-11-28'), isToday: false, isFuture: false, status: 'controlled', spent: 40_000, effectiveAllocation: 100_000 },
+      { date: parseLocalDate('2026-11-29'), isToday: false, isFuture: false, status: 'overbudget', spent: 120_000, effectiveAllocation: 100_000 },
+      { date: parseLocalDate('2026-11-30'), isToday: false, isFuture: false, status: 'controlled', spent: 60_000, effectiveAllocation: 100_000 },
+      { date: parseLocalDate('2026-12-01'), isToday: true, isFuture: false, status: 'controlled', spent: 25_000, effectiveAllocation: 100_000 },
+      { date: parseLocalDate('2026-12-02'), isToday: false, isFuture: true, status: 'none', spent: 0, effectiveAllocation: null },
+    ];
+
+    const view = await render(
+      <DateStrip items={items} controlledDaysLast7={5} trackedDaysLast7={7} fontScale={1} />
+    );
+
+    expect(view.getByText('5 dari 7 hari terakhir sesuai kuota')).toBeTruthy();
+    const todayPill = view.getByTestId('date-pill-2026-12-01');
+    const styleFlat = Array.isArray(todayPill.props.style)
+      ? Object.assign({}, ...todayPill.props.style)
+      : todayPill.props.style;
+    expect(styleFlat.backgroundColor).toBe('#B5E68B');
+  });
+
+  test('ConfirmationCard uses Indonesian actions, collapses mute/edit into overflow menu, and stacks vertically at 360dp@1.35x', async () => {
     const onConfirm = jest.fn();
     const onIgnore = jest.fn();
     const onEditConfirm = jest.fn();
@@ -115,6 +173,8 @@ describe('Accessibility scaling & core components', () => {
     expect(crossDayView.getByText('Rp50.000')).toBeTruthy();
     expect(crossDayView.getByText(/Pembayaran QRIS/)).toBeTruthy();
     expect(crossDayView.getByText('2026-11-30')).toBeTruthy();
+    // Mute button is collapsed until overflow menu is opened
+    expect(crossDayView.queryByText(/Bisukan notifikasi/)).toBeNull();
 
     const actionRow = crossDayView.getByTestId('confirmation-actions');
     const styleFlat = Array.isArray(actionRow.props.style)
@@ -128,8 +188,13 @@ describe('Accessibility scaling & core components', () => {
     await fireEvent.press(crossDayView.getByText('Catat di 2026-11-30'));
     expect(onConfirm).toHaveBeenCalledWith(expect.anything(), 'original_date');
 
-    await fireEvent.press(crossDayView.getByText('Ignore'));
+    await fireEvent.press(crossDayView.getByText('Abaikan'));
     expect(onIgnore).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(crossDayView.getByTestId('confirmation-overflow-btn'));
+    expect(crossDayView.getByText('Ubah nominal')).toBeTruthy();
+    await fireEvent.press(crossDayView.getByText(/Bisukan notifikasi/));
+    expect(onMute).toHaveBeenCalledWith('com.bca');
 
     const sameDayView = await render(
       <ConfirmationCard
@@ -143,26 +208,30 @@ describe('Accessibility scaling & core components', () => {
         onMutePackage={onMute}
       />
     );
-    await fireEvent.press(sameDayView.getByText('Confirm'));
+    await fireEvent.press(sameDayView.getByText('Konfirmasi'));
     expect(onConfirm).toHaveBeenCalledTimes(3);
   });
 
-  test('TransactionRow wraps at >=1.2x scale and keeps 44dp minHeight in Compact Mode', async () => {
-    const { getByTestId } = await render(
+  test('TransactionRow renders Title Case category, Otomatis badge, wraps at >=1.2x, and preserves minHeight >= 48 in Compact Mode', async () => {
+    const { getByTestId, getByText } = await render(
       <TransactionRow
         transaction={{
-          ...makePendingTx(),
+          ...makePendingTx({ note: null, category: 'jajan' }),
           status: 'confirmed',
         }}
         effectiveFontScale={1.2}
         compactMode
       />
     );
+    expect(getByText('Jajan')).toBeTruthy();
+    expect(getByText('Otomatis')).toBeTruthy();
+    expect(getByText('-Rp50.000')).toBeTruthy();
+
     const row = getByTestId('transaction-row');
     const styleFlat = Array.isArray(row.props.style)
       ? Object.assign({}, ...row.props.style)
       : row.props.style;
-    expect(styleFlat.minHeight).toBeGreaterThanOrEqual(44);
+    expect(styleFlat.minHeight).toBeGreaterThanOrEqual(48);
     expect(getByTestId('transaction-row-wrapped')).toBeTruthy();
   });
 

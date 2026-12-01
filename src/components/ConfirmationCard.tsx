@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { MoreVertical } from 'lucide-react-native';
 import { formatIdr, parseIdrAmount } from '../domain/idr';
 import type {
   IdrAmount,
@@ -9,7 +10,7 @@ import type {
   TransactionType,
 } from '../domain/types';
 import { MIN_TOUCH_TARGET, scaledFont } from '../ui/accessibility';
-import { COLORS, RADIUS, SPACING, TABULAR_NUMS } from '../ui/theme';
+import { COLORS, FONTS, RADIUS, SPACING, TABULAR_NUMS } from '../ui/theme';
 
 export interface ConfirmationCardProps {
   readonly transaction: NotificationTransaction;
@@ -40,6 +41,7 @@ export function ConfirmationCard({
   onEditConfirm,
   onMutePackage,
 }: ConfirmationCardProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draftAmount, setDraftAmount] = useState(String(transaction.amount));
   const [draftType, setDraftType] = useState<TransactionType>(transaction.type);
@@ -55,62 +57,74 @@ export function ConfirmationCard({
       const valid = parseIdrAmount(num);
       setEditError(null);
       setEditing(false);
+      setMenuOpen(false);
       onEditConfirm(transaction, valid, draftType);
     } catch {
-      setEditError('Masukkan nominal IDR lebih dari Rp0.');
+      setEditError('Masukkan nominal lebih dari Rp0.');
     }
   }
 
   return (
     <View style={styles.card}>
       <View style={styles.topRow}>
-        <Text
-          style={[
-            styles.appLabel,
-            { fontSize: scaledFont(13, effectiveFontScale) },
-          ]}
-        >
-          {transaction.sourceApp}
-        </Text>
-        {isCrossDay ? (
-          <View style={styles.dateBadge}>
+        <View style={styles.topLeft}>
+          <View style={styles.pendingPill}>
             <Text
               style={[
-                styles.dateBadgeText,
+                styles.pendingPillText,
                 { fontSize: scaledFont(11, effectiveFontScale) },
               ]}
             >
-              {transaction.budgetDate}
+              Menunggu
             </Text>
           </View>
-        ) : null}
-      </View>
-
-      <View style={styles.amountRow}>
-        <Text
-          style={[
-            styles.amountText,
-            TABULAR_NUMS,
-            { fontSize: scaledFont(20, effectiveFontScale) },
-          ]}
-        >
-          {formatIdr(transaction.amount)}
-        </Text>
-        <Pressable
-          onPress={() => setEditing((v) => !v)}
-          style={styles.inlineLinkBtn}
-          accessibilityRole="button"
-        >
           <Text
+            numberOfLines={1}
             style={[
-              styles.inlineLinkText,
-              { fontSize: scaledFont(12, effectiveFontScale) },
+              styles.appLabel,
+              { fontSize: scaledFont(13, effectiveFontScale) },
             ]}
           >
-            {editing ? 'Batal ubah' : 'Ubah / Income'}
+            {transaction.sourceApp}
           </Text>
+          {isCrossDay ? (
+            <View style={styles.dateBadge}>
+              <Text
+                style={[
+                  styles.dateBadgeText,
+                  TABULAR_NUMS,
+                  { fontSize: scaledFont(11, effectiveFontScale) },
+                ]}
+              >
+                {transaction.budgetDate}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        <Pressable
+          testID="confirmation-overflow-btn"
+          onPress={() => {
+            setMenuOpen((v) => !v);
+            if (editing) setEditing(false);
+          }}
+          style={styles.overflowBtn}
+          accessibilityRole="button"
+          accessibilityLabel={`Opsi lain untuk ${transaction.sourceApp}`}
+        >
+          <MoreVertical size={18} strokeWidth={2} color={COLORS.inkSecondary} />
         </Pressable>
       </View>
+
+      <Text
+        style={[
+          styles.amountText,
+          TABULAR_NUMS,
+          { fontSize: scaledFont(20, effectiveFontScale) },
+        ]}
+      >
+        {formatIdr(transaction.amount)}
+      </Text>
 
       {snippet ? (
         <Text
@@ -124,11 +138,72 @@ export function ConfirmationCard({
         </Text>
       ) : null}
 
+      {menuOpen && !editing ? (
+        <View style={styles.menuBox}>
+          <Pressable
+            onPress={() => {
+              setEditing(true);
+              setMenuOpen(false);
+            }}
+            style={styles.menuItem}
+            accessibilityRole="button"
+          >
+            <Text
+              style={[
+                styles.menuItemText,
+                { fontSize: scaledFont(13, effectiveFontScale) },
+              ]}
+            >
+              Ubah nominal
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              setMenuOpen(false);
+              onEditConfirm(
+                transaction,
+                transaction.amount,
+                'income',
+                isCrossDay ? 'today_quota' : undefined
+              );
+            }}
+            style={styles.menuItem}
+            accessibilityRole="button"
+          >
+            <Text
+              style={[
+                styles.menuItemText,
+                { fontSize: scaledFont(13, effectiveFontScale) },
+              ]}
+            >
+              Tandai Pemasukan
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              setMenuOpen(false);
+              onMutePackage(transaction.sourcePackage);
+            }}
+            style={styles.menuItem}
+            accessibilityRole="button"
+          >
+            <Text
+              style={[
+                styles.menuMuteText,
+                { fontSize: scaledFont(13, effectiveFontScale) },
+              ]}
+            >
+              {`Bisukan notifikasi ${transaction.sourceApp}`}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {editing ? (
         <View style={styles.editPanel}>
           <TextInput
             value={draftAmount}
-            onChangeText={setDraftAmount}
+            onChangeText={(t) => setDraftAmount(t.replace(/\D/g, ''))}
             keyboardType="number-pad"
             style={[styles.editInput, TABULAR_NUMS]}
             accessibilityLabel="Nominal transaksi"
@@ -138,39 +213,50 @@ export function ConfirmationCard({
               onPress={() => setDraftType('expense')}
               style={[
                 styles.typeBtn,
-                draftType === 'expense' && styles.typeBtnActive,
+                draftType === 'expense' && styles.typeBtnExpenseActive,
               ]}
             >
               <Text
                 style={[
                   styles.typeBtnText,
-                  draftType === 'expense' && styles.typeBtnTextActive,
+                  draftType === 'expense' && styles.typeBtnExpenseTextActive,
                 ]}
               >
-                Expense
+                Pengeluaran
               </Text>
             </Pressable>
             <Pressable
               onPress={() => setDraftType('income')}
               style={[
                 styles.typeBtn,
-                draftType === 'income' && styles.typeBtnActive,
+                draftType === 'income' && styles.typeBtnIncomeActive,
               ]}
             >
               <Text
                 style={[
                   styles.typeBtnText,
-                  draftType === 'income' && styles.typeBtnTextActive,
+                  draftType === 'income' && styles.typeBtnIncomeTextActive,
                 ]}
               >
-                Income
+                Pemasukan
               </Text>
             </Pressable>
           </View>
           {editError ? <Text style={styles.errorText}>{editError}</Text> : null}
-          <Pressable onPress={handleSaveEdit} style={styles.confirmBtn}>
-            <Text style={styles.confirmText}>Simpan & Konfirmasi</Text>
-          </Pressable>
+          <View style={styles.editActions}>
+            <Pressable
+              onPress={() => setEditing(false)}
+              style={[styles.ignoreBtn, styles.flexBtn]}
+            >
+              <Text style={styles.ignoreText}>Batal</Text>
+            </Pressable>
+            <Pressable
+              onPress={handleSaveEdit}
+              style={[styles.confirmBtn, styles.flexBtn]}
+            >
+              <Text style={styles.confirmText}>Simpan & Konfirmasi</Text>
+            </Pressable>
+          </View>
         </View>
       ) : (
         <View
@@ -190,10 +276,10 @@ export function ConfirmationCard({
             <Text
               style={[
                 styles.confirmText,
-                { fontSize: scaledFont(14, effectiveFontScale) },
+                { fontSize: scaledFont(13, effectiveFontScale) },
               ]}
             >
-              {isCrossDay ? 'Masuk kuota hari ini' : 'Confirm'}
+              {isCrossDay ? 'Masuk kuota hari ini' : 'Konfirmasi'}
             </Text>
           </Pressable>
 
@@ -222,39 +308,24 @@ export function ConfirmationCard({
             <Text
               style={[
                 styles.ignoreText,
-                { fontSize: scaledFont(14, effectiveFontScale) },
+                { fontSize: scaledFont(13, effectiveFontScale) },
               ]}
             >
-              Ignore
+              Abaikan
             </Text>
           </Pressable>
         </View>
       )}
-
-      <Pressable
-        onPress={() => onMutePackage(transaction.sourcePackage)}
-        style={styles.muteBtn}
-        accessibilityRole="button"
-      >
-        <Text
-          style={[
-            styles.muteText,
-            { fontSize: scaledFont(12, effectiveFontScale) },
-          ]}
-        >
-          {`Bisukan notifikasi dari ${transaction.sourceApp}`}
-        </Text>
-      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: COLORS.bgSurface,
-    borderColor: COLORS.borderHairline,
+    backgroundColor: COLORS.surfaceWhite,
+    borderColor: COLORS.borderSage,
     borderWidth: 1,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
     padding: SPACING.lg,
     gap: SPACING.sm,
   },
@@ -262,42 +333,83 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-  },
-  appLabel: {
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  dateBadge: {
-    backgroundColor: COLORS.bgSubtle,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.xs,
-    borderRadius: RADIUS.sm,
-  },
-  dateBadgeText: {
-    color: COLORS.textSecondary,
-    fontWeight: '500',
-  },
-  amountRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
     gap: SPACING.sm,
   },
-  amountText: {
+  topLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  pendingPill: {
+    backgroundColor: COLORS.matchaSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+  },
+  pendingPillText: {
+    fontFamily: FONTS.headingSemiBold,
     fontWeight: '600',
-    color: COLORS.textPrimary,
+    color: COLORS.stateNormalText,
   },
-  inlineLinkBtn: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: 'center',
-    paddingHorizontal: SPACING.xs,
+  appLabel: {
+    fontFamily: FONTS.headingSemiBold,
+    fontWeight: '600',
+    color: COLORS.inkPrimary,
+    flexShrink: 1,
   },
-  inlineLinkText: {
-    color: COLORS.accent,
+  dateBadge: {
+    backgroundColor: COLORS.surfaceMuted,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+  },
+  dateBadgeText: {
+    fontFamily: FONTS.bodyMedium,
+    color: COLORS.inkSecondary,
     fontWeight: '500',
   },
+  overflowBtn: {
+    minWidth: MIN_TOUCH_TARGET,
+    minHeight: MIN_TOUCH_TARGET,
+    borderRadius: RADIUS.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -SPACING.sm,
+  },
+  amountText: {
+    fontFamily: FONTS.bodyBold,
+    fontWeight: '700',
+    color: COLORS.inkPrimary,
+  },
   snippet: {
-    color: COLORS.textSecondary,
+    fontFamily: FONTS.bodyRegular,
+    color: COLORS.inkSecondary,
+  },
+  menuBox: {
+    backgroundColor: COLORS.sageCanvas,
+    borderColor: COLORS.borderSage,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    padding: SPACING.xs,
+    gap: 2,
+  },
+  menuItem: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.sm,
+    justifyContent: 'center',
+  },
+  menuItemText: {
+    fontFamily: FONTS.bodyMedium,
+    fontWeight: '500',
+    color: COLORS.inkPrimary,
+  },
+  menuMuteText: {
+    fontFamily: FONTS.bodyMedium,
+    fontWeight: '500',
+    color: COLORS.stateDepletedText,
   },
   actionsRow: {
     gap: SPACING.sm,
@@ -307,49 +419,47 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   confirmBtn: {
-    minHeight: MIN_TOUCH_TARGET,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.textPrimary,
+    minHeight: Math.max(48, MIN_TOUCH_TARGET),
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.pineDeep,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: SPACING.lg,
   },
   confirmText: {
-    color: '#FFFFFF',
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.inkOnDark,
     fontWeight: '600',
   },
   ignoreBtn: {
-    minHeight: MIN_TOUCH_TARGET,
-    borderRadius: RADIUS.sm,
+    minHeight: Math.max(48, MIN_TOUCH_TARGET),
+    borderRadius: RADIUS.pill,
     borderWidth: 1,
-    borderColor: COLORS.borderHairline,
-    backgroundColor: COLORS.bgSubtle,
+    borderColor: COLORS.borderSage,
+    backgroundColor: COLORS.surfaceWhite,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: SPACING.lg,
   },
   ignoreText: {
-    color: COLORS.textPrimary,
-    fontWeight: '500',
-  },
-  muteBtn: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: 'center',
-  },
-  muteText: {
-    color: COLORS.textMuted,
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.inkPrimary,
+    fontWeight: '600',
   },
   editPanel: {
     gap: SPACING.sm,
+    marginTop: SPACING.xs,
   },
   editInput: {
     borderWidth: 1,
-    borderColor: COLORS.borderHairline,
-    borderRadius: RADIUS.sm,
+    borderColor: COLORS.borderSage,
+    borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.md,
-    minHeight: MIN_TOUCH_TARGET,
-    color: COLORS.textPrimary,
-    backgroundColor: COLORS.bgCanvas,
+    minHeight: Math.max(48, MIN_TOUCH_TARGET),
+    color: COLORS.inkPrimary,
+    backgroundColor: COLORS.sageCanvas,
+    fontFamily: FONTS.bodySemiBold,
+    fontSize: 16,
   },
   typeToggleRow: {
     flexDirection: 'row',
@@ -358,26 +468,40 @@ const styles = StyleSheet.create({
   typeBtn: {
     flex: 1,
     minHeight: MIN_TOUCH_TARGET,
-    borderRadius: RADIUS.sm,
+    borderRadius: RADIUS.pill,
     borderWidth: 1,
-    borderColor: COLORS.borderHairline,
+    borderColor: COLORS.borderSage,
+    backgroundColor: COLORS.surfaceWhite,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  typeBtnActive: {
-    backgroundColor: COLORS.accentSurface,
-    borderColor: COLORS.accent,
+  typeBtnExpenseActive: {
+    backgroundColor: COLORS.pineDeep,
+    borderColor: COLORS.pineDeep,
+  },
+  typeBtnIncomeActive: {
+    backgroundColor: COLORS.matchaSoft,
+    borderColor: COLORS.matchaEdge,
   },
   typeBtnText: {
-    color: COLORS.textSecondary,
-    fontWeight: '500',
-  },
-  typeBtnTextActive: {
-    color: COLORS.accent,
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.inkSecondary,
     fontWeight: '600',
+    fontSize: 13,
+  },
+  typeBtnExpenseTextActive: {
+    color: COLORS.inkOnDark,
+  },
+  typeBtnIncomeTextActive: {
+    color: COLORS.stateNormalText,
+  },
+  editActions: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
   },
   errorText: {
-    color: '#991B1B',
+    fontFamily: FONTS.bodyMedium,
+    color: COLORS.stateDepletedText,
     fontSize: 12,
   },
 });
