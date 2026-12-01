@@ -104,8 +104,9 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
   );
 
   const hydrateFromLedger = useCallback(async (activeLedger: BudgetLedger) => {
-    const [snap, cfg, pending, todayTx, muted, savings, ins] = await Promise.all([
-      activeLedger.getQuotaSnapshot(),
+    // Run rollover settlement before reading savings_ledger, settings, or insights.
+    const snap = await activeLedger.getQuotaSnapshot();
+    const [cfg, pending, todayTx, muted, savings, ins] = await Promise.all([
       activeLedger.getSettings(),
       activeLedger.getPendingCaptures(),
       activeLedger.getTodayTransactions(),
