@@ -114,6 +114,45 @@ export interface LedgerContextValue {
 
 const LedgerContext = createContext<LedgerContextValue | null>(null);
 
+/** Evaluates and latches daily 20%/0% threshold alerts from a quota snapshot without duplicating today's alert. */
+export function evaluateQuotaAlertLatch(
+  snapshot: QuotaSnapshot,
+  settings: AppSettings
+): {
+  readonly triggeredAlert: AlertThreshold | null;
+  readonly settingsPatch: Partial<AppSettings> | null;
+} {
+  let next20 = settings.last_alert_date_20;
+  let next0 = settings.last_alert_date_0;
+  let triggeredAlert: AlertThreshold | null = null;
+
+  if (snapshot.remaining <= 0 && next0 !== snapshot.date) {
+    next0 = snapshot.date;
+    next20 = snapshot.date;
+    triggeredAlert = settings.alerts_enabled ? 'depleted_0' : null;
+  } else if (
+    snapshot.remaining > 0 &&
+    snapshot.rawRemainingPercent <= 20 &&
+    next20 !== snapshot.date
+  ) {
+    next20 = snapshot.date;
+    triggeredAlert = settings.alerts_enabled ? 'low_20' : null;
+  }
+
+  const patch: Partial<AppSettings> = {};
+  if (next20 !== settings.last_alert_date_20) {
+    (patch as { last_alert_date_20?: LocalDate | null }).last_alert_date_20 = next20;
+  }
+  if (next0 !== settings.last_alert_date_0) {
+    (patch as { last_alert_date_0?: LocalDate | null }).last_alert_date_0 = next0;
+  }
+
+  return {
+    triggeredAlert,
+    settingsPatch: Object.keys(patch).length > 0 ? patch : null,
+  };
+}
+
 export interface LedgerProviderProps {
   readonly children: React.ReactNode;
   readonly testDb?: SqliteExecutor;
@@ -273,7 +312,16 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
       async updateTransaction(id: TransactionId, patch: UpdateTxPatch) {
         if (!ledger) return { pastDayWarning: false };
         const res = await ledger.updateTransaction(id, patch);
-        setLastAlert(null);
+        if (res.pastDayWarning) {
+          setLastAlert(null);
+        } else {
+          const currentSettings = await ledger.getSettings();
+          const evaluation = evaluateQuotaAlertLatch(res.snapshot, currentSettings);
+          if (evaluation.settingsPatch) {
+            await ledger.updateSettings(evaluation.settingsPatch);
+          }
+          setLastAlert(evaluation.triggeredAlert);
+        }
         await hydrateFromLedger(ledger);
         return { pastDayWarning: res.pastDayWarning };
       },

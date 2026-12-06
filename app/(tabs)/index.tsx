@@ -19,7 +19,9 @@ import { TokenProgressBar } from '../../src/components/TokenProgressBar';
 import { TransactionRow } from '../../src/components/TransactionRow';
 import { formatIdr } from '../../src/domain/idr';
 import type {
+  AlertThreshold,
   NotificationTransaction,
+  QuotaSnapshot,
   TransactionCategory,
 } from '../../src/domain/types';
 import {
@@ -93,6 +95,17 @@ export interface HomeScreenProps {
   readonly nowOverride?: Date;
 }
 
+/** Derives persistent Home quota banner visibility from current quota band and alert preference. */
+export function deriveQuotaBannerAlert(
+  band: QuotaSnapshot['band'],
+  alertsEnabled: boolean
+): AlertThreshold | null {
+  if (!alertsEnabled) return null;
+  if (band === 'depleted') return 'depleted_0';
+  if (band === 'critical') return 'low_20';
+  return null;
+}
+
 export default function HomeScreen({
   androidBridgeOverride,
   nowOverride,
@@ -116,7 +129,6 @@ export default function HomeScreen({
     pendingCaptures,
     todayTransactions,
     undoBanner,
-    lastAlert,
     resolvePendingCapture,
     triggerUndo,
     resolveAskRollover,
@@ -224,6 +236,11 @@ export default function HomeScreen({
       now.getHours() === peakHour);
   const peakHourFormatted =
     peakHour !== null ? `${String(peakHour).padStart(2, '0')}:00` : '';
+
+  const activeQuotaBanner = deriveQuotaBannerAlert(
+    snapshot.band,
+    settings.alerts_enabled
+  );
 
   const heroAndAlertsBlock = (
     <View style={[styles.stackColumn, { gap: cardGap }]}>
@@ -425,16 +442,16 @@ export default function HomeScreen({
         }
       />
 
-      {lastAlert === 'low_20' ? (
-        <View style={styles.cautionBanner}>
+      {activeQuotaBanner === 'low_20' ? (
+        <View testID="quota-caution-banner" style={styles.cautionBanner}>
           <Text style={styles.cautionBannerText}>
             {`Kuota menipis (<= 20%): sisa ${settings.privacy_mask_enabled ? 'Rp ••••••' : formatIdr(snapshot.remaining)} untuk hari ini.`}
           </Text>
         </View>
       ) : null}
 
-      {lastAlert === 'depleted_0' ? (
-        <View style={styles.depletedBanner}>
+      {activeQuotaBanner === 'depleted_0' ? (
+        <View testID="quota-depleted-banner" style={styles.depletedBanner}>
           <Text style={styles.depletedBannerText}>
             Kuota harian habis. Pengeluaran berikutnya masuk status Overbudget.
           </Text>

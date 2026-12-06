@@ -131,8 +131,10 @@ export function QuickAmountInput({
       )}
 
       <ScrollView
+        testID="quick-chips-scroll"
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={styles.chipsScrollView}
         contentContainerStyle={styles.chipsScroll}
       >
         {numericValue > 0 ? (
@@ -217,6 +219,10 @@ const styles = StyleSheet.create({
   },
   impactSpacer: {
     height: 26,
+  },
+  chipsScrollView: {
+    width: '100%',
+    alignSelf: 'stretch',
   },
   chipsScroll: {
     flexDirection: 'row',

@@ -1,22 +1,30 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import React from 'react';
+import * as RN from 'react-native';
+import { Platform } from 'react-native';
 import { describe, expect, jest, test } from '@jest/globals';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { createNodeSqliteExecutor } from '../db/__tests__/nodeSqliteAdapter';
 import { migrateDatabase } from '../db/migrations';
 import { parseLocalDate } from '../domain/dates';
 import { parseIdrAmount } from '../domain/idr';
+import { parseAppSettingsKV } from '../domain/schemas';
 import { asPackageName, asTransactionId, type PulseDayDatum } from '../domain/types';
 import { createBudgetLedger } from '../ledger/budgetLedger';
-import { LedgerProvider } from '../ui/LedgerProvider';
+import {
+  evaluateQuotaAlertLatch,
+  LedgerProvider,
+  useLedger,
+} from '../ui/LedgerProvider';
+import { COLORS } from '../ui/theme';
 import { ConfirmationCard } from '../components/ConfirmationCard';
 import { shouldHandleKeypadKeyEvent } from '../components/NumericKeypad';
 import { SpendingPeakChart } from '../components/SpendingPeakChart';
 import { SpendingPulseGrid } from '../components/SpendingPulseGrid';
 import { TokenProgressBar } from '../components/TokenProgressBar';
-import HomeScreen from '../../app/(tabs)/index';
+import HomeScreen, { deriveQuotaBannerAlert } from '../../app/(tabs)/index';
 import InsightsScreen from '../../app/(tabs)/insights';
 import SettingsScreen from '../../app/(tabs)/settings';
 import AddTransactionScreen from '../../app/add-transaction';
@@ -439,5 +447,255 @@ describe('Final review Critical & Important findings regression suite', () => {
     await waitFor(() => expect(addView.getByTestId('segment-expense')).toBeTruthy());
     const segStyle = flattenStyle(addView.getByTestId('segment-expense').props.style);
     expect(Number(segStyle.minHeight)).toBeGreaterThanOrEqual(44);
+  });
+
+  test('Bugfix #1 & #4: Quick Add keeps middle scroll uncollapsed on Desktop Web, stretches horizontal ScrollViews, and keeps Web keypad visible on note focus', async () => {
+    const db = createNodeSqliteExecutor(':memory:');
+    await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
+
+    const origWindow = RN.Dimensions.get('window');
+    RN.Dimensions.set({
+      window: { width: 1280, height: 800, scale: 1, fontScale: 1 },
+    });
+    const origOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { value: 'web', configurable: true });
+
+    try {
+      const view = await render(
+        <LedgerProvider testDb={db}>
+          <AddTransactionScreen />
+        </LedgerProvider>
+      );
+
+      await waitFor(() => expect(view.getByTestId('add-tx-sheet')).toBeTruthy());
+      const sheetStyle = flattenStyle(view.getByTestId('add-tx-sheet').props.style);
+      expect(sheetStyle.flexGrow).toBe(0);
+      expect(sheetStyle.flexShrink).toBe(1);
+      expect(sheetStyle.flexBasis).toBe('auto');
+      expect(sheetStyle.flex).toBeUndefined();
+
+      const middleStyle = flattenStyle(view.getByTestId('add-tx-scroll').props.style);
+      expect(middleStyle.flexGrow).toBe(0);
+      expect(middleStyle.flexShrink).toBe(1);
+      expect(middleStyle.flex).toBeUndefined();
+
+      const catScrollStyle = flattenStyle(
+        view.getByTestId('category-scroll').props.style
+      );
+      expect(catScrollStyle.width).toBe('100%');
+      expect(catScrollStyle.alignSelf).toBe('stretch');
+
+      const chipsScrollStyle = flattenStyle(
+        view.getByTestId('quick-chips-scroll').props.style
+      );
+      expect(chipsScrollStyle.width).toBe('100%');
+      expect(chipsScrollStyle.alignSelf).toBe('stretch');
+
+      const noteInput = view.getByPlaceholderText(
+        'Catatan singkat (opsional, mis. Es kopi)'
+      );
+      await fireEvent(noteInput, 'focus');
+      expect(view.getByLabelText('Tambah tiga nol')).toBeTruthy();
+      await view.unmount();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: origOS, configurable: true });
+      RN.Dimensions.set({ window: origWindow });
+    }
+
+    // Native mobile still hides NumericKeypad when note input is focused for soft keyboard space.
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    try {
+      const mobileView = await render(
+        <LedgerProvider testDb={db}>
+          <AddTransactionScreen />
+        </LedgerProvider>
+      );
+      await waitFor(() =>
+        expect(mobileView.getByLabelText('Tambah tiga nol')).toBeTruthy()
+      );
+      const noteInput = mobileView.getByPlaceholderText(
+        'Catatan singkat (opsional, mis. Es kopi)'
+      );
+      await fireEvent(noteInput, 'focus');
+      expect(mobileView.queryByLabelText('Tambah tiga nol')).toBeNull();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: origOS, configurable: true });
+    }
+  });
+
+  test('Bugfix #2: All Switch instances pass activeThumbColor COLORS.pineDeep for Web palette compliance', async () => {
+    const db = createNodeSqliteExecutor(':memory:');
+    await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
+
+    const settingsView = await render(
+      <LedgerProvider testDb={db}>
+        <SettingsScreen />
+      </LedgerProvider>
+    );
+    await waitFor(() =>
+      expect(settingsView.getByTestId('auto-deduct-switch')).toBeTruthy()
+    );
+    const settingsSwitches = settingsView.getAllByRole('switch');
+    expect(settingsSwitches).toHaveLength(4);
+    for (const sw of settingsSwitches) {
+      expect(sw.props.activeThumbColor).toBe(COLORS.pineDeep);
+    }
+
+    const chartView = await render(
+      <SpendingPeakChart
+        title="Pengeluaran 7 hari terakhir"
+        bars={[{ key: '2026-12-06', label: '12-06', value: 50_000, isPeak: true }]}
+        onSelectBar={jest.fn()}
+        fontScale={1}
+        peakReminderEnabled
+        onTogglePeakReminder={jest.fn()}
+      />
+    );
+    const chartSwitch = chartView.getByTestId('peak-reminder-switch');
+    expect(chartSwitch.props.activeThumbColor).toBe(COLORS.pineDeep);
+  });
+
+  test('Bugfix #3a: evaluateQuotaAlertLatch & LedgerProvider.updateTransaction evaluate thresholds and respect past-day & alerts_enabled guards', async () => {
+    const today = parseLocalDate('2026-12-06');
+    const baseSnap = {
+      date: today,
+      baseAllocation: parseIdrAmount(100_000),
+      carryoverAmount: 0,
+      effectiveAllocation: 100_000,
+      spent: 110_000,
+      remaining: 0,
+      rawRemainingPercent: 0,
+      displayPercent: 0,
+      usedPercent: 110,
+      overspentAmount: 10_000,
+      band: 'depleted' as const,
+      rolloverMode: 'save' as const,
+      rolloverResolution: { kind: 'none' as const },
+    };
+
+    const enabledRes = evaluateQuotaAlertLatch(
+      baseSnap,
+      parseAppSettingsKV({ alerts_enabled: 'true' })
+    );
+    expect(enabledRes.triggeredAlert).toBe('depleted_0');
+    expect(enabledRes.settingsPatch).toEqual({
+      last_alert_date_20: today,
+      last_alert_date_0: today,
+    });
+
+    const disabledRes = evaluateQuotaAlertLatch(
+      baseSnap,
+      parseAppSettingsKV({ alerts_enabled: 'false' })
+    );
+    expect(disabledRes.triggeredAlert).toBeNull();
+
+    // Integration through LedgerProvider.updateTransaction
+    const db = createNodeSqliteExecutor(':memory:');
+    await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
+    const ledger = createBudgetLedger(db);
+    await ledger.setBaseQuota(parseIdrAmount(100_000));
+    const tx = await ledger.recordManualTransaction({
+      amount: parseIdrAmount(50_000),
+      type: 'expense',
+      category: 'transport',
+    });
+
+    let ctxRef: ReturnType<typeof useLedger> | null = null;
+    function Harness() {
+      ctxRef = useLedger();
+      return null;
+    }
+
+    await render(
+      <LedgerProvider testDb={db}>
+        <Harness />
+      </LedgerProvider>
+    );
+    await waitFor(() => expect(ctxRef?.isReady).toBe(true));
+
+    await act(async () => {
+      await ctxRef!.updateTransaction(tx.transaction.id, {
+        amount: parseIdrAmount(85_000),
+      });
+    });
+    await waitFor(() => expect(ctxRef?.lastAlert).toBe('low_20'));
+    expect((await ledger.getSettings()).last_alert_date_20).toBe(
+      ctxRef!.snapshot!.date
+    );
+
+    await act(async () => {
+      await ctxRef!.updateTransaction(tx.transaction.id, {
+        amount: parseIdrAmount(110_000),
+      });
+    });
+    await waitFor(() => expect(ctxRef?.lastAlert).toBe('depleted_0'));
+    expect((await ledger.getSettings()).last_alert_date_0).toBe(
+      ctxRef!.snapshot!.date
+    );
+
+    // Past-day edit must not alter today's latches or lastAlert
+    const yesterday = new Date(Date.now() - 86_400_000);
+    await ledger.setBaseQuota(parseIdrAmount(100_000), yesterday);
+    const oldTx = await ledger.recordManualTransaction(
+      { amount: parseIdrAmount(20_000), type: 'expense', category: 'makan' },
+      yesterday
+    );
+    await act(async () => {
+      await ctxRef!.updateTransaction(oldTx.transaction.id, {
+        amount: parseIdrAmount(95_000),
+      });
+    });
+    await waitFor(() => expect(ctxRef?.lastAlert).toBeNull());
+  });
+
+  test('Bugfix #3b: HomeScreen renders critical & depleted banners deterministically from snapshot.band after reload and hides when alerts_enabled is false', async () => {
+    expect(deriveQuotaBannerAlert('normal', true)).toBeNull();
+    expect(deriveQuotaBannerAlert('caution', true)).toBeNull();
+    expect(deriveQuotaBannerAlert('critical', true)).toBe('low_20');
+    expect(deriveQuotaBannerAlert('depleted', true)).toBe('depleted_0');
+    expect(deriveQuotaBannerAlert('depleted', false)).toBeNull();
+
+    const db = createNodeSqliteExecutor(':memory:');
+    await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
+    const ledger = createBudgetLedger(db);
+    await ledger.setBaseQuota(parseIdrAmount(100_000));
+    const tx = await ledger.recordManualTransaction({
+      amount: parseIdrAmount(85_000),
+      type: 'expense',
+      category: 'makan',
+    });
+
+    const criticalView = await render(
+      <LedgerProvider testDb={db}>
+        <HomeScreen />
+      </LedgerProvider>
+    );
+    await waitFor(() =>
+      expect(criticalView.getByTestId('quota-caution-banner')).toBeTruthy()
+    );
+
+    await ledger.updateTransaction(tx.transaction.id, {
+      amount: parseIdrAmount(110_000),
+    });
+    const depletedView = await render(
+      <LedgerProvider testDb={db}>
+        <HomeScreen />
+      </LedgerProvider>
+    );
+    await waitFor(() =>
+      expect(depletedView.getByTestId('quota-depleted-banner')).toBeTruthy()
+    );
+
+    await ledger.updateSettings({ alerts_enabled: false });
+    const mutedAlertView = await render(
+      <LedgerProvider testDb={db}>
+        <HomeScreen />
+      </LedgerProvider>
+    );
+    await waitFor(() =>
+      expect(mutedAlertView.getByText('Overbudget')).toBeTruthy()
+    );
+    expect(mutedAlertView.queryByTestId('quota-caution-banner')).toBeNull();
+    expect(mutedAlertView.queryByTestId('quota-depleted-banner')).toBeNull();
   });
 });

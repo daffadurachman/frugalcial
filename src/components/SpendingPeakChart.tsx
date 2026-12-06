@@ -1,5 +1,9 @@
 import React from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, type SwitchProps, Text, View } from 'react-native';
+
+const WEB_ACTIVE_THUMB_PROP = {
+  activeThumbColor: COLORS.pineDeep,
+} as Partial<SwitchProps>;
 import { BellRing } from 'lucide-react-native';
 import { formatIdr } from '../domain/idr';
 import { MIN_TOUCH_TARGET, scaledFont } from '../ui/accessibility';
@@ -132,6 +136,7 @@ export function SpendingPeakChart({
             thumbColor={
               peakReminderEnabled ? COLORS.pineDeep : COLORS.surfaceWhite
             }
+            {...WEB_ACTIVE_THUMB_PROP}
           />
         </View>
       ) : null}

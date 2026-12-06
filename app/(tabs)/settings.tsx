@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
+  type SwitchProps,
   Text,
   TextInput,
   useWindowDimensions,
@@ -42,6 +43,9 @@ const SAWERIA_URL = 'https://saweria.co/frugalcial';
 const KOFI_URL = 'https://ko-fi.com/frugalcial';
 const GITHUB_ISSUES_URL = 'https://github.com/frugalcial/frugalcial/issues/new';
 const OAUTH_STATE_STORAGE_KEY = 'frugalcial_oauth_state';
+const WEB_ACTIVE_THUMB_PROP = {
+  activeThumbColor: COLORS.pineDeep,
+} as Partial<SwitchProps>;
 
 const ROLLOVER_OPTIONS: readonly {
   readonly mode: RolloverPolicy;
@@ -451,6 +455,7 @@ export default function SettingsScreen() {
                   ? COLORS.pineDeep
                   : COLORS.surfaceWhite
               }
+              {...WEB_ACTIVE_THUMB_PROP}
             />
           </View>
           <View style={styles.switchRow}>
@@ -471,6 +476,7 @@ export default function SettingsScreen() {
                   ? COLORS.pineDeep
                   : COLORS.surfaceWhite
               }
+              {...WEB_ACTIVE_THUMB_PROP}
             />
           </View>
           <View style={styles.switchRow}>
@@ -487,6 +493,7 @@ export default function SettingsScreen() {
               thumbColor={
                 settings.alerts_enabled ? COLORS.pineDeep : COLORS.surfaceWhite
               }
+              {...WEB_ACTIVE_THUMB_PROP}
             />
           </View>
           <Pressable
@@ -565,6 +572,7 @@ export default function SettingsScreen() {
               thumbColor={
                 settings.compact_mode ? COLORS.pineDeep : COLORS.surfaceWhite
               }
+              {...WEB_ACTIVE_THUMB_PROP}
             />
           </View>
         </View>

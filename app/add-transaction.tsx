@@ -177,7 +177,13 @@ export default function AddTransactionScreen({
   ]);
 
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    if (
+      Platform.OS !== 'web' ||
+      typeof window === 'undefined' ||
+      typeof window.addEventListener !== 'function'
+    ) {
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (noteFocused || pastDayDeleted) return;
       const target = e.target as { tagName?: string; isContentEditable?: boolean } | null;
@@ -251,6 +257,8 @@ export default function AddTransactionScreen({
     );
   }
 
+  const hideKeypadForSoftKeyboard = Platform.OS !== 'web' && noteFocused;
+
   const ctaLabel = targetId
     ? 'Simpan Perubahan'
     : txType === 'income'
@@ -268,7 +276,13 @@ export default function AddTransactionScreen({
         },
       ]}
     >
-      <View style={[styles.sheet, isWide && styles.sheetWide]}>
+      <View
+        testID="add-tx-sheet"
+        style={[
+          styles.sheet,
+          isWide ? styles.sheetWide : styles.sheetCompact,
+        ]}
+      >
         <View style={styles.topBar}>
           {targetId && !pastDayDeleted ? (
             <Pressable
@@ -339,7 +353,7 @@ export default function AddTransactionScreen({
 
         <ScrollView
           testID="add-tx-scroll"
-          style={styles.middleScroll}
+          style={isWide ? styles.middleScrollWide : styles.middleScrollCompact}
           contentContainerStyle={styles.middleBody}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -357,8 +371,10 @@ export default function AddTransactionScreen({
           />
 
           <ScrollView
+            testID="category-scroll"
             horizontal
             showsHorizontalScrollIndicator={false}
+            style={styles.horizontalScroll}
             contentContainerStyle={styles.categoryScroll}
           >
             {CATEGORY_LIST.map((cat) => {
@@ -421,7 +437,7 @@ export default function AddTransactionScreen({
         </ScrollView>
 
         <View style={styles.stickyFooter}>
-          {!noteFocused && !pastDayDeleted ? (
+          {!hideKeypadForSoftKeyboard && !pastDayDeleted ? (
             <NumericKeypad onKeyPress={handleKeypadPress} />
           ) : null}
 
@@ -470,13 +486,17 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.xxl,
   },
   sheet: {
-    flex: 1,
     width: '100%',
     justifyContent: 'space-between',
     gap: SPACING.md,
   },
+  sheetCompact: {
+    flex: 1,
+  },
   sheetWide: {
-    flex: 0,
+    flexGrow: 0,
+    flexShrink: 1,
+    flexBasis: 'auto',
     maxWidth: 440,
     maxHeight: '92%',
     backgroundColor: COLORS.sageCanvas,
@@ -491,6 +511,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
+    flexShrink: 0,
   },
   topBarSpacer: {
     width: MIN_TOUCH_TARGET,
@@ -551,9 +572,18 @@ const styles = StyleSheet.create({
   segmentIncomeTextActive: {
     color: COLORS.stateNormalText,
   },
-  middleScroll: {
+  middleScrollCompact: {
     flex: 1,
     width: '100%',
+  },
+  middleScrollWide: {
+    flexGrow: 0,
+    flexShrink: 1,
+    width: '100%',
+  },
+  horizontalScroll: {
+    width: '100%',
+    alignSelf: 'stretch',
   },
   middleBody: {
     gap: SPACING.md,
@@ -631,6 +661,7 @@ const styles = StyleSheet.create({
   stickyFooter: {
     width: '100%',
     gap: SPACING.md,
+    flexShrink: 0,
   },
   saveBtn: {
     minHeight: 52,
