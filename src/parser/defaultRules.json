@@ -1,0 +1,92 @@
+[
+  {
+    "rule_id": "bca-mobile-debit",
+    "package_name": "com.bca",
+    "display_name": "BCA Mobile",
+    "tx_type": "expense",
+    "regex_pattern": "(?:Pembayaran|Transfer|QRIS|Debit)\\s+(?:berhasil\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|otp|kode akses)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "bca-mobile-credit",
+    "package_name": "com.bca",
+    "display_name": "BCA Mobile",
+    "tx_type": "income",
+    "regex_pattern": "(?:Dana masuk|Transfer masuk|Kredit)\\s+(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|otp|kode akses)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "mandiri-livin-debit",
+    "package_name": "id.bmri.livin",
+    "display_name": "Livin by Mandiri",
+    "tx_type": "expense",
+    "regex_pattern": "(?:Transaksi|Pembayaran|QRIS|Transfer)\\s+(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)\\s+(?:berhasil|sukses)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|poin)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "mandiri-livin-credit",
+    "package_name": "id.bmri.livin",
+    "display_name": "Livin by Mandiri",
+    "tx_type": "income",
+    "regex_pattern": "(?:Transfer masuk|Dana diterima)\\s+(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|poin)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "bri-brimo-debit",
+    "package_name": "id.co.bri.brimo",
+    "display_name": "BRImo",
+    "tx_type": "expense",
+    "regex_pattern": "(?:Pembelian|Pembayaran|Transfer|QRIS)\\s+(?:senilai\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)\\s+(?:berhasil|sukses)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|undian)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "bri-brimo-credit",
+    "package_name": "id.co.bri.brimo",
+    "display_name": "BRImo",
+    "tx_type": "income",
+    "regex_pattern": "(?:Dana masuk|Transfer diterima)\\s+(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|undian)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "gopay-debit",
+    "package_name": "com.gojek.app",
+    "display_name": "GoPay",
+    "tx_type": "expense",
+    "regex_pattern": "(?:Bayar|Pembayaran|Transfer|QRIS)\\s+(?:GoPay\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|gratis ongkir)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "gopay-credit",
+    "package_name": "com.gojek.app",
+    "display_name": "GoPay",
+    "tx_type": "income",
+    "regex_pattern": "(?:Top up|Saldo masuk|Diterima)\\s+(?:GoPay\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|gratis ongkir)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "dana-debit",
+    "package_name": "id.dana",
+    "display_name": "DANA",
+    "tx_type": "expense",
+    "regex_pattern": "(?:Berhasil bayar|Pembayaran|Kirim DANA|QRIS)\\s+(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|dana kaget)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "dana-credit",
+    "package_name": "id.dana",
+    "display_name": "DANA",
+    "tx_type": "income",
+    "regex_pattern": "(?:Berhasil terima|Isi saldo|Top up)\\s+(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|dana kaget)",
+    "rule_version": 1
+  }
+]
