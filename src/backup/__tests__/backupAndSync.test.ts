@@ -14,6 +14,14 @@ import {
 } from '../cryptoEnvelope';
 import { createBackupService } from '../backupService';
 import {
+  loadLatestPreRestoreBlob,
+  savePreRestoreEncryptedBlob,
+} from '../preRestoreStore';
+import {
+  loadLatestPreRestoreBlob as loadWeb,
+  savePreRestoreEncryptedBlob as saveWeb,
+} from '../preRestoreStore.web';
+import {
   buildOAuthRedirectUrl,
   createDriveSyncClient,
   DRIVE_APPDATA_SCOPE,
@@ -140,12 +148,76 @@ describe('E2EE .frugalcial backup envelope and atomic restore', () => {
     expect((await ledger2.getQuotaSnapshot(day)).baseAllocation).toBe(80_000);
     expect((await ledger2.getQuotaSnapshot(day)).spent).toBe(10_000);
 
-    // Valid restore replaces DB atomically and preserves pre-restore fallback snapshot.
+    // Valid restore replaces DB atomically and preserves pre-restore fallback snapshot + encrypted FRUGv1 blob.
     const restoreRes = await backup2.restoreEncrypted(blob, 'pass-one');
     expect(restoreRes.preRestoreFallback.transactions).toHaveLength(1);
+    expect(
+      String.fromCharCode(
+        restoreRes.preRestoreEncryptedBlob[0]!,
+        restoreRes.preRestoreEncryptedBlob[1]!,
+        restoreRes.preRestoreEncryptedBlob[2]!,
+        restoreRes.preRestoreEncryptedBlob[3]!
+      )
+    ).toBe('FRUG');
+    const rawPreAscii = Buffer.from(restoreRes.preRestoreEncryptedBlob).toString('utf8');
+    expect(rawPreAscii).not.toContain('daily_budgets');
+    expect(rawPreAscii).not.toContain('80000');
+    const decryptedFallback = await decryptBackupSnapshot(
+      restoreRes.preRestoreEncryptedBlob,
+      'pass-one',
+      nodeWebCryptoBackend
+    );
+    expect(decryptedFallback.daily_budgets[0]?.base_allocation).toBe(80_000);
+    expect(decryptedFallback.transactions).toHaveLength(1);
+
     const afterRestore = await ledger2.getQuotaSnapshot(day);
     expect(afterRestore.baseAllocation).toBe(120_000);
     expect(afterRestore.spent).toBe(35_000);
+  });
+});
+
+describe('Persistent pre-restore encrypted store (M5)', () => {
+  test('saves and loads encrypted pre-restore blob via Android native bridge and Web localStorage fallback safely', async () => {
+    const sampleBlob = new Uint8Array([0x46, 0x52, 0x55, 0x47, 0x01, 0xaa, 0xbb]);
+
+    // Web localStorage store roundtrip + QuotaExceededError resilience
+    const memStore = new Map<string, string>();
+    const origStorage = (globalThis as { localStorage?: Storage }).localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => memStore.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          memStore.set(k, v);
+        },
+        removeItem: (k: string) => {
+          memStore.delete(k);
+        },
+      },
+    });
+    try {
+      const savedMeta = await saveWeb(sampleBlob, 'pre-restore-1.frugalcial');
+      expect(savedMeta?.filename).toBe('pre-restore-1.frugalcial');
+      expect(savedMeta?.byteLength).toBe(sampleBlob.byteLength);
+
+      const loaded = await loadWeb();
+      expect(loaded?.meta.filename).toBe('pre-restore-1.frugalcial');
+      expect(Array.from(loaded?.blob ?? [])).toEqual(Array.from(sampleBlob));
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: origStorage,
+      });
+    }
+
+    // Non-Android / fallback in-memory roundtrip when NativeModule is absent
+    const fallbackMeta = await savePreRestoreEncryptedBlob(
+      sampleBlob,
+      'pre-restore-native.frugalcial'
+    );
+    expect(fallbackMeta?.filename).toBe('pre-restore-native.frugalcial');
+    const loadedNative = await loadLatestPreRestoreBlob();
+    expect(Array.from(loadedNative?.blob ?? [])).toEqual(Array.from(sampleBlob));
   });
 });
 

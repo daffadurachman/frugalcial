@@ -21,6 +21,7 @@ export interface BackupService {
   ): Promise<{
     readonly restored: BackupSnapshotV1;
     readonly preRestoreFallback: BackupSnapshotV1;
+    readonly preRestoreEncryptedBlob: Uint8Array;
   }>;
 }
 
@@ -112,6 +113,11 @@ export function createBackupService(
 
       return db.withTransaction(async (tx) => {
         const preRestoreFallback = await readSnapshotTx(tx, now);
+        const preRestoreEncryptedBlob = await encryptBackupSnapshot(
+          preRestoreFallback,
+          passphrase,
+          cryptoBackend
+        );
 
         await tx.run('DELETE FROM transactions');
         await tx.run('DELETE FROM daily_budgets');
@@ -226,7 +232,11 @@ export function createBackupService(
           );
         }
 
-        return { restored: snapshot, preRestoreFallback };
+        return {
+          restored: snapshot,
+          preRestoreFallback,
+          preRestoreEncryptedBlob,
+        };
       });
     },
   };

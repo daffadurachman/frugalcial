@@ -108,18 +108,32 @@ export interface HourlySpendBucket {
   readonly count: number;
 }
 
+export interface CategorySpendBucket {
+  readonly category: TransactionCategory;
+  readonly total: number;
+  readonly count: number;
+  readonly percent: number;
+}
+
 export interface InsightsSummary {
   readonly windowDays: 7 | 30;
   readonly totalSpent: number;
   readonly dailyBuckets: readonly DailySpendBucket[];
   readonly hourlyBuckets: readonly HourlySpendBucket[];
+  readonly categoryBuckets: readonly CategorySpendBucket[];
+  readonly distinctExpenseDays: number;
   readonly peakDay: DailySpendBucket | null;
   readonly peakHour: HourlySpendBucket | null;
 }
 
 export type BucketFilter =
   | { readonly kind: 'date'; readonly date: LocalDate }
-  | { readonly kind: 'hour'; readonly hour: LocalHour; readonly windowDays: 7 | 30 };
+  | { readonly kind: 'hour'; readonly hour: LocalHour; readonly windowDays: 7 | 30 }
+  | {
+      readonly kind: 'category';
+      readonly category: TransactionCategory;
+      readonly windowDays: 7 | 30;
+    };
 
 export interface PaginatedTransactions {
   readonly items: readonly LedgerTransaction[];
@@ -213,6 +227,7 @@ export interface BudgetLedger {
   ): Promise<{
     readonly restored: BackupSnapshotV1;
     readonly preRestoreFallback: BackupSnapshotV1;
+    readonly preRestoreEncryptedBlob: Uint8Array;
   }>;
   syncRemoteRules(
     manifestUrl: string,
@@ -1200,31 +1215,49 @@ export function createBudgetLedger(
       const today = toLocalDate(now);
       const startDate = addDaysLocalDate(today, -(days - 1));
 
-      const dayRows = await db.getAll<{
-        date: string;
-        total: number;
-        count: number;
-      }>(
-        `SELECT budget_date AS date, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
-         FROM transactions
-         WHERE budget_date >= ? AND budget_date <= ? AND confirmed = 1 AND type = 'expense'
-         GROUP BY budget_date
-         ORDER BY budget_date ASC`,
-        [startDate, today]
-      );
-
-      const hourRows = await db.getAll<{
-        hour: number;
-        total: number;
-        count: number;
-      }>(
-        `SELECT local_hour AS hour, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
-         FROM transactions
-         WHERE confirmed = 1 AND type = 'expense' AND budget_date >= ? AND budget_date <= ?
-         GROUP BY local_hour
-         ORDER BY local_hour ASC`,
-        [startDate, today]
-      );
+      const [dayRows, hourRows, categoryRows, distinctDaysRow] =
+        await Promise.all([
+          db.getAll<{
+            date: string;
+            total: number;
+            count: number;
+          }>(
+            `SELECT budget_date AS date, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
+             FROM transactions
+             WHERE budget_date >= ? AND budget_date <= ? AND confirmed = 1 AND type = 'expense'
+             GROUP BY budget_date
+             ORDER BY budget_date ASC`,
+            [startDate, today]
+          ),
+          db.getAll<{
+            hour: number;
+            total: number;
+            count: number;
+          }>(
+            `SELECT local_hour AS hour, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
+             FROM transactions
+             WHERE confirmed = 1 AND type = 'expense' AND budget_date >= ? AND budget_date <= ?
+             GROUP BY local_hour
+             ORDER BY local_hour ASC`,
+            [startDate, today]
+          ),
+          db.getAll<{
+            category: string;
+            total: number;
+            count: number;
+          }>(
+            `SELECT category, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
+             FROM transactions
+             WHERE budget_date >= ? AND budget_date <= ? AND confirmed = 1 AND type = 'expense'
+             GROUP BY category`,
+            [startDate, today]
+          ),
+          db.getFirst<{ cnt: number }>(
+            `SELECT COUNT(DISTINCT budget_date) AS cnt
+             FROM transactions
+             WHERE confirmed = 1 AND type = 'expense'`
+          ),
+        ]);
 
       const dailyBuckets: DailySpendBucket[] = dayRows.map((r) => ({
         date: parseLocalDate(r.date),
@@ -1254,11 +1287,40 @@ export function createBudgetLedger(
         }
       }
 
+      const mergedCategory = new Map<
+        TransactionCategory,
+        { total: number; count: number }
+      >();
+      for (const r of categoryRows) {
+        if (r.total <= 0) continue;
+        const cat = TransactionCategorySchema.safeParse(r.category).success
+          ? (r.category as TransactionCategory)
+          : 'lainnya';
+        const prev = mergedCategory.get(cat) ?? { total: 0, count: 0 };
+        mergedCategory.set(cat, {
+          total: prev.total + r.total,
+          count: prev.count + r.count,
+        });
+      }
+      const categoryBuckets: CategorySpendBucket[] = Array.from(
+        mergedCategory.entries()
+      )
+        .sort((a, b) => b[1].total - a[1].total)
+        .map(([category, agg]) => ({
+          category,
+          total: agg.total,
+          count: agg.count,
+          percent:
+            totalSpent > 0 ? Math.round((agg.total / totalSpent) * 100) : 0,
+        }));
+
       return {
         windowDays: days,
         totalSpent,
         dailyBuckets,
         hourlyBuckets,
+        categoryBuckets,
+        distinctExpenseDays: distinctDaysRow?.cnt ?? 0,
         peakDay,
         peakHour,
       };
@@ -1432,6 +1494,29 @@ export function createBudgetLedger(
 
       const today = toLocalDate(now);
       const startDate = addDaysLocalDate(today, -(filter.windowDays - 1));
+
+      if (filter.kind === 'category') {
+        const validCat = TransactionCategorySchema.parse(filter.category);
+        const countRow = await db.getFirst<{ cnt: number }>(
+          `SELECT COUNT(*) AS cnt FROM transactions
+           WHERE budget_date >= ? AND budget_date <= ? AND confirmed = 1 AND type = 'expense' AND category = ?`,
+          [startDate, today, validCat]
+        );
+        const rows = await db.getAll<TransactionRow>(
+          `SELECT * FROM transactions
+           WHERE budget_date >= ? AND budget_date <= ? AND confirmed = 1 AND type = 'expense' AND category = ?
+           ORDER BY created_at_ms DESC
+           LIMIT ? OFFSET ?`,
+          [startDate, today, validCat, safeSize, offset]
+        );
+        return {
+          items: rows.map(mapTransactionRow),
+          totalCount: countRow?.cnt ?? 0,
+          page: safePage,
+          pageSize: safeSize,
+        };
+      }
+
       const validHour = parseLocalHour(filter.hour);
 
       const countRow = await db.getFirst<{ cnt: number }>(
