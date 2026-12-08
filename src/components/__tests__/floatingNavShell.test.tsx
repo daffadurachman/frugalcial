@@ -8,7 +8,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 describe('FloatingNavShell (mobile floating pill + detached FAB and desktop rail)', () => {
-  test('FloatingNavPill renders 3 tabs with active #E4F4D6 highlight and detached + FAB', async () => {
+  test('FloatingNavPill renders 3 tabs with active #E3F5D6 highlight and detached + FAB', async () => {
     const onSelectTab = jest.fn();
     const onPressAdd = jest.fn();
 
@@ -28,7 +28,7 @@ describe('FloatingNavShell (mobile floating pill + detached FAB and desktop rail
     const styleFlat = Array.isArray(activeTab.props.style)
       ? Object.assign({}, ...activeTab.props.style)
       : activeTab.props.style;
-    expect(styleFlat.backgroundColor).toBe('#E4F4D6');
+    expect(styleFlat.backgroundColor).toBe('#E3F5D6');
 
     await fireEvent.press(view.getByText('Analitik'));
     expect(onSelectTab).toHaveBeenCalledWith('insights');

@@ -1,5 +1,12 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { MoreVertical } from 'lucide-react-native';
 import { formatIdr, parseIdrAmount } from '../domain/idr';
 import type {
@@ -7,9 +14,11 @@ import type {
   LocalDate,
   NotificationTransaction,
   PackageName,
+  TransactionCategory,
   TransactionType,
 } from '../domain/types';
 import { MIN_TOUCH_TARGET, scaledFont } from '../ui/accessibility';
+import { CATEGORY_LIST, CategoryIcon, getCategoryMeta } from '../ui/categories';
 import { COLORS, FONTS, RADIUS, SPACING, TABULAR_NUMS } from '../ui/theme';
 
 export interface ConfirmationCardProps {
@@ -26,7 +35,8 @@ export interface ConfirmationCardProps {
     tx: NotificationTransaction,
     amount: IdrAmount,
     txType: TransactionType,
-    targetDateMode?: 'today_quota' | 'original_date'
+    targetDateMode?: 'today_quota' | 'original_date',
+    category?: TransactionCategory
   ) => void;
   readonly onMutePackage: (packageName: PackageName) => void;
 }
@@ -45,6 +55,9 @@ export function ConfirmationCard({
   const [editing, setEditing] = useState(false);
   const [draftAmount, setDraftAmount] = useState(String(transaction.amount));
   const [draftType, setDraftType] = useState<TransactionType>(transaction.type);
+  const [draftCategory, setDraftCategory] = useState<TransactionCategory>(
+    transaction.category
+  );
   const [editError, setEditError] = useState<string | null>(null);
 
   const isCrossDay = transaction.budgetDate !== todayDate;
@@ -52,6 +65,7 @@ export function ConfirmationCard({
     (viewportWidth < 380 && effectiveFontScale >= 1.35) ||
     (isCrossDay && viewportWidth < 420);
   const snippet = transaction.rawPayload ?? transaction.note ?? '';
+  const detectedCategoryMeta = getCategoryMeta(transaction.category);
 
   function handleSaveEdit() {
     const num = Number(draftAmount.replace(/\D/g, ''));
@@ -60,7 +74,13 @@ export function ConfirmationCard({
       setEditError(null);
       setEditing(false);
       setMenuOpen(false);
-      onEditConfirm(transaction, valid, draftType);
+      onEditConfirm(
+        transaction,
+        valid,
+        draftType,
+        isCrossDay ? 'today_quota' : undefined,
+        draftCategory
+      );
     } catch {
       setEditError('Masukkan nominal lebih dari Rp0.');
     }
@@ -89,6 +109,21 @@ export function ConfirmationCard({
           >
             {transaction.sourceApp}
           </Text>
+          <View style={styles.categoryBadge}>
+            <CategoryIcon
+              category={transaction.category}
+              size={12}
+              color={COLORS.pineDeep}
+            />
+            <Text
+              style={[
+                styles.categoryBadgeText,
+                { fontSize: scaledFont(11, effectiveFontScale) },
+              ]}
+            >
+              {detectedCategoryMeta.label}
+            </Text>
+          </View>
           {isCrossDay ? (
             <View style={styles.dateBadge}>
               <Text
@@ -144,6 +179,7 @@ export function ConfirmationCard({
         <View style={styles.menuBox}>
           <Pressable
             onPress={() => {
+              setDraftCategory(transaction.category);
               setEditing(true);
               setMenuOpen(false);
             }}
@@ -156,7 +192,7 @@ export function ConfirmationCard({
                 { fontSize: scaledFont(13, effectiveFontScale) },
               ]}
             >
-              Ubah nominal
+              Ubah nominal & kategori
             </Text>
           </Pressable>
           <Pressable
@@ -166,7 +202,8 @@ export function ConfirmationCard({
                 transaction,
                 transaction.amount,
                 'income',
-                isCrossDay ? 'today_quota' : undefined
+                isCrossDay ? 'today_quota' : undefined,
+                'lainnya'
               );
             }}
             style={styles.menuItem}
@@ -244,6 +281,40 @@ export function ConfirmationCard({
               </Text>
             </Pressable>
           </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.catScroll}
+            contentContainerStyle={styles.catScrollContent}
+          >
+            {CATEGORY_LIST.map((cat) => {
+              const active = draftCategory === cat.id;
+              return (
+                <Pressable
+                  key={cat.id}
+                  onPress={() => setDraftCategory(cat.id)}
+                  style={[styles.catChip, active && styles.catChipActive]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <CategoryIcon
+                    category={cat.id}
+                    size={14}
+                    color={active ? COLORS.inkOnDark : COLORS.pineDeep}
+                  />
+                  <Text
+                    style={[
+                      styles.catChipText,
+                      active && styles.catChipTextActive,
+                      { fontSize: scaledFont(12, effectiveFontScale) },
+                    ]}
+                  >
+                    {cat.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
           {editError ? <Text style={styles.errorText}>{editError}</Text> : null}
           <View style={styles.editActions}>
             <Pressable
@@ -358,6 +429,19 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.inkPrimary,
     flexShrink: 1,
+  },
+  categoryBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.surfaceMuted,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+  },
+  categoryBadgeText: {
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.pineDeep,
   },
   dateBadge: {
     backgroundColor: COLORS.surfaceMuted,
@@ -491,6 +575,38 @@ const styles = StyleSheet.create({
   },
   typeBtnIncomeTextActive: {
     color: COLORS.stateNormalText,
+  },
+  catScroll: {
+    width: '100%',
+    alignSelf: 'stretch',
+  },
+  catScrollContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  catChip: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.borderSage,
+    backgroundColor: COLORS.surfaceWhite,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  catChipActive: {
+    backgroundColor: COLORS.pineDeep,
+    borderColor: COLORS.pineDeep,
+  },
+  catChipText: {
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.pineDeep,
+  },
+  catChipTextActive: {
+    color: COLORS.inkOnDark,
   },
   editActions: {
     flexDirection: 'row',

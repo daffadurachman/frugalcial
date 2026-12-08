@@ -23,6 +23,8 @@ import { ConfirmationCard } from '../components/ConfirmationCard';
 import { shouldHandleKeypadKeyEvent } from '../components/NumericKeypad';
 import { SpendingPeakChart } from '../components/SpendingPeakChart';
 import { SpendingPulseGrid } from '../components/SpendingPulseGrid';
+import { QuickQuotaModal } from '../components/QuickQuotaModal';
+import { DaySummarySheet } from '../components/DaySummarySheet';
 import { TokenProgressBar } from '../components/TokenProgressBar';
 import HomeScreen, { deriveQuotaBannerAlert } from '../../app/(tabs)/index';
 import InsightsScreen from '../../app/(tabs)/insights';
@@ -180,6 +182,50 @@ describe('Final review Critical & Important findings regression suite', () => {
       settings.getByTestId('settings-scroll').props.contentContainerStyle
     );
     expect(Number(settingsStyle.paddingBottom)).toBeGreaterThanOrEqual(144);
+
+    // Review Important #4: QuickQuotaModal & DaySummarySheet honor 48dp Android 3-button bottom insets
+    const quotaModal = await render(
+      <SafeAreaInsetsContext.Provider value={threeButtonInsets}>
+        <QuickQuotaModal
+          visible
+          initialAllocation={100_000}
+          fontScale={1}
+          onClose={jest.fn()}
+          onSave={jest.fn(async () => undefined)}
+        />
+      </SafeAreaInsetsContext.Provider>
+    );
+    const quotaSheetStyle = flattenStyle(
+      quotaModal.getByTestId('quick-quota-modal').props.style
+    );
+    expect(Number(quotaSheetStyle.paddingBottom)).toBeGreaterThanOrEqual(60);
+
+    const daySheet = await render(
+      <SafeAreaInsetsContext.Provider value={threeButtonInsets}>
+        <DaySummarySheet
+          visible
+          dayItem={{
+            date: parseLocalDate('2026-12-01'),
+            isToday: false,
+            isFuture: false,
+            status: 'controlled',
+            spent: 30_000,
+            effectiveAllocation: 100_000,
+          }}
+          dateLabel="Selasa, 1 Des"
+          transactions={[]}
+          privacyMasked={false}
+          compactMode={false}
+          fontScale={1}
+          onClose={jest.fn()}
+          onSelectTransaction={jest.fn()}
+        />
+      </SafeAreaInsetsContext.Provider>
+    );
+    const daySheetStyle = flattenStyle(
+      daySheet.getByTestId('day-summary-sheet').props.style
+    );
+    expect(Number(daySheetStyle.paddingBottom)).toBeGreaterThanOrEqual(60);
   });
 
   test('Finding #4: Privacy mask hides overspend IDR, rollover celebration IDR, and Analitik Safe Savings', async () => {
@@ -231,8 +277,11 @@ describe('Final review Critical & Important findings regression suite', () => {
         <InsightsScreen />
       </LedgerProvider>
     );
-    await waitFor(() => expect(insights.getByText('Rp ••••••')).toBeTruthy());
+    await waitFor(() =>
+      expect(insights.getAllByText('Rp ••••••').length).toBeGreaterThanOrEqual(2)
+    );
     expect(insights.queryByText('Rp25.000')).toBeNull();
+    expect(insights.queryByText(/Rp75\.000/)).toBeNull();
   });
 
   test('Finding #5: RootLayout imports only the 6 used Google Font subpaths (no 32-file barrel imports)', () => {
@@ -249,7 +298,22 @@ describe('Final review Critical & Important findings regression suite', () => {
     expect(layoutSrc).toContain('@expo-google-fonts/inter/700Bold');
   });
 
-  test('Finding #6: SpendingPeakChart hides pre-peak toggle when empty and Home shows active pre-peak banner when in window', async () => {
+  test('Finding #6 & M1: SpendingPeakChart hides pre-peak toggle when empty, guards Home pre-peak banner until >=5 distinct expense days, and shows active pre-peak banner on day 5', async () => {
+    const chartSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/SpendingPeakChart.tsx'),
+      'utf8'
+    );
+    const switchSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/BotanicalSwitch.tsx'),
+      'utf8'
+    );
+    const lastChartImportIdx = chartSrc.lastIndexOf('\nimport ');
+    const firstChartConstIdx = chartSrc.indexOf('\nexport ');
+    expect(firstChartConstIdx).toBeGreaterThan(lastChartImportIdx);
+    const lastSwitchImportIdx = switchSrc.lastIndexOf('\nimport ');
+    const thumbConstIdx = switchSrc.indexOf('const WEB_ACTIVE_THUMB_PROP');
+    expect(thumbConstIdx).toBeGreaterThan(lastSwitchImportIdx);
+
     const emptyChart = await render(
       <SpendingPeakChart
         title="Pengeluaran 7 hari terakhir"
@@ -276,6 +340,29 @@ describe('Final review Critical & Important findings regression suite', () => {
 
     const prePeakNow = new Date(peakDate.getTime());
     prePeakNow.setHours(18, 40, 0, 0);
+
+    // Only 1 distinct expense day (< 5) -> Home suppresses pre-peak banner
+    const earlyHome = await render(
+      <LedgerProvider testDb={db}>
+        <HomeScreen nowOverride={prePeakNow} />
+      </LedgerProvider>
+    );
+    await waitFor(() => expect(earlyHome.getByText('70.000')).toBeTruthy());
+    expect(
+      earlyHome.queryByText(/Sebentar lagi jam rawan boros/)
+    ).toBeNull();
+    await earlyHome.unmount();
+
+    // Seed 4 more distinct prior days so distinctExpenseDays === 5
+    for (let d = 1; d <= 4; d += 1) {
+      const prior = new Date(peakDate.getTime() - d * 86_400_000);
+      prior.setHours(19, 10, 0, 0);
+      await ledger.setBaseQuota(parseIdrAmount(100_000), prior);
+      await ledger.recordManualTransaction(
+        { amount: parseIdrAmount(25_000), type: 'expense', category: 'jajan' },
+        prior
+      );
+    }
 
     const home = await render(
       <LedgerProvider testDb={db}>
@@ -423,6 +510,9 @@ describe('Final review Critical & Important findings regression suite', () => {
       path.join(ROOT, 'src/components/QuickAmountInput.tsx'),
       path.join(ROOT, 'src/components/SpendingPeakChart.tsx'),
       path.join(ROOT, 'src/components/SpendingPulseGrid.tsx'),
+      path.join(ROOT, 'src/components/CategoryLeakCard.tsx'),
+      path.join(ROOT, 'src/components/QuickQuotaModal.tsx'),
+      path.join(ROOT, 'src/components/DaySummarySheet.tsx'),
     ];
     const offending: string[] = [];
     for (const file of targets) {
@@ -540,6 +630,11 @@ describe('Final review Critical & Important findings regression suite', () => {
     for (const sw of settingsSwitches) {
       expect(sw.props.activeThumbColor).toBe(COLORS.pineDeep);
     }
+    const autoDeductHit = flattenStyle(
+      settingsView.getByTestId('auto-deduct-switch-hit-area').props.style
+    );
+    expect(autoDeductHit.minWidth).toBeGreaterThanOrEqual(44);
+    expect(autoDeductHit.minHeight).toBeGreaterThanOrEqual(44);
 
     const chartView = await render(
       <SpendingPeakChart
@@ -553,6 +648,11 @@ describe('Final review Critical & Important findings regression suite', () => {
     );
     const chartSwitch = chartView.getByTestId('peak-reminder-switch');
     expect(chartSwitch.props.activeThumbColor).toBe(COLORS.pineDeep);
+    const chartHit = flattenStyle(
+      chartView.getByTestId('peak-reminder-switch-hit-area').props.style
+    );
+    expect(chartHit.minWidth).toBeGreaterThanOrEqual(44);
+    expect(chartHit.minHeight).toBeGreaterThanOrEqual(44);
   });
 
   test('Bugfix #3a: evaluateQuotaAlertLatch & LedgerProvider.updateTransaction evaluate thresholds and respect past-day & alerts_enabled guards', async () => {

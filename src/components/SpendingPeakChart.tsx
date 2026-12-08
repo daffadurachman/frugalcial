@@ -1,13 +1,11 @@
 import React from 'react';
-import { Pressable, StyleSheet, Switch, type SwitchProps, Text, View } from 'react-native';
-
-const WEB_ACTIVE_THUMB_PROP = {
-  activeThumbColor: COLORS.pineDeep,
-} as Partial<SwitchProps>;
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BellRing } from 'lucide-react-native';
 import { formatIdr } from '../domain/idr';
+import { MIN_PRE_PEAK_REMINDER_DAYS } from '../native/androidBridge';
 import { MIN_TOUCH_TARGET, scaledFont } from '../ui/accessibility';
 import { COLORS, FONTS, RADIUS, SPACING, TABULAR_NUMS } from '../ui/theme';
+import { BotanicalSwitch } from './BotanicalSwitch';
 
 export interface ChartBarDatum {
   readonly key: string;
@@ -23,6 +21,9 @@ export interface SpendingPeakChartProps {
   readonly fontScale: number;
   readonly peakReminderEnabled?: boolean;
   readonly onTogglePeakReminder?: (next: boolean) => void;
+  readonly distinctExpenseDays?: number;
+  readonly minReminderDays?: number;
+  readonly privacyMasked?: boolean;
 }
 
 export function SpendingPeakChart({
@@ -32,15 +33,17 @@ export function SpendingPeakChart({
   fontScale,
   peakReminderEnabled = false,
   onTogglePeakReminder,
+  distinctExpenseDays = MIN_PRE_PEAK_REMINDER_DAYS,
+  minReminderDays = MIN_PRE_PEAK_REMINDER_DAYS,
+  privacyMasked = false,
 }: SpendingPeakChartProps) {
   const maxVal = bars.reduce((acc, b) => Math.max(acc, b.value), 0);
   const peakBar = bars.find((b) => b.isPeak) ?? null;
+  const needsMoreDays = distinctExpenseDays < minReminderDays;
 
   return (
     <View style={styles.card}>
-      <Text
-        style={[styles.title, { fontSize: scaledFont(16, fontScale) }]}
-      >
+      <Text style={[styles.title, { fontSize: scaledFont(16, fontScale) }]}>
         {title}
       </Text>
 
@@ -53,7 +56,9 @@ export function SpendingPeakChart({
               { fontSize: scaledFont(13, fontScale) },
             ]}
           >
-            {`Puncak: ${peakBar.label} (${formatIdr(peakBar.value)})`}
+            {`Puncak: ${peakBar.label} (${
+              privacyMasked ? 'Rp ••••••' : formatIdr(peakBar.value)
+            })`}
           </Text>
         </View>
       ) : (
@@ -92,7 +97,7 @@ export function SpendingPeakChart({
                       width: `${widthPct}%`,
                       backgroundColor: bar.isPeak
                         ? COLORS.pineDeep
-                        : COLORS.matchaPill,
+                        : COLORS.secondary,
                     },
                   ]}
                 />
@@ -105,7 +110,7 @@ export function SpendingPeakChart({
                   { fontSize: scaledFont(12, fontScale) },
                 ]}
               >
-                {formatIdr(bar.value)}
+                {privacyMasked ? 'Rp ••••••' : formatIdr(bar.value)}
               </Text>
             </Pressable>
           );
@@ -116,27 +121,33 @@ export function SpendingPeakChart({
         <View style={styles.reminderStrip}>
           <View style={styles.reminderLeft}>
             <BellRing size={16} strokeWidth={2} color={COLORS.stateNormalText} />
-            <Text
-              style={[
-                styles.reminderText,
-                { fontSize: scaledFont(13, fontScale) },
-              ]}
-            >
-              Ingatkan 30 menit sebelum jam rawan boros
-            </Text>
+            <View style={styles.reminderCopyCol}>
+              <Text
+                style={[
+                  styles.reminderText,
+                  { fontSize: scaledFont(13, fontScale) },
+                ]}
+              >
+                Ingatkan 30 menit sebelum jam rawan boros
+              </Text>
+              {needsMoreDays ? (
+                <Text
+                  style={[
+                    styles.reminderSubText,
+                    TABULAR_NUMS,
+                    { fontSize: scaledFont(11, fontScale) },
+                  ]}
+                >
+                  {`Notifikasi aktif otomatis setelah ${minReminderDays} hari tercatat (${distinctExpenseDays}/${minReminderDays} hari)`}
+                </Text>
+              ) : null}
+            </View>
           </View>
-          <Switch
+          <BotanicalSwitch
             testID="peak-reminder-switch"
+            accessibilityLabel="Ingatkan 30 menit sebelum jam rawan boros"
             value={peakReminderEnabled}
             onValueChange={onTogglePeakReminder}
-            trackColor={{
-              false: COLORS.borderSage,
-              true: COLORS.matchaBright,
-            }}
-            thumbColor={
-              peakReminderEnabled ? COLORS.pineDeep : COLORS.surfaceWhite
-            }
-            {...WEB_ACTIVE_THUMB_PROP}
           />
         </View>
       ) : null}
@@ -229,9 +240,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.sm,
   },
-  reminderText: {
+  reminderCopyCol: {
     flex: 1,
+    gap: 2,
+  },
+  reminderText: {
     fontFamily: FONTS.bodyMedium,
     color: COLORS.stateNormalText,
+  },
+  reminderSubText: {
+    fontFamily: FONTS.bodyRegular,
+    color: COLORS.inkSecondary,
   },
 });

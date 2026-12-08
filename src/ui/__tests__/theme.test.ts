@@ -1,7 +1,14 @@
 import React from 'react';
 import { describe, expect, jest, test } from '@jest/globals';
 import { render } from '@testing-library/react-native';
-import { COLORS, FONTS, PULSE_RAMP, QUOTA_BAND_TOKENS, RADIUS } from '../theme';
+import {
+  COLORS,
+  FONTS,
+  FOREST_PULSE_SCALE,
+  PULSE_RAMP,
+  QUOTA_BAND_TOKENS,
+  RADIUS,
+} from '../theme';
 import { CATEGORY_LIST, getCategoryMeta } from '../categories';
 
 jest.mock('expo-font', () => ({
@@ -25,24 +32,31 @@ jest.mock('react-native-safe-area-context', () => ({
 
 import RootLayout from '../../../app/_layout';
 
-describe('Botanical Pocket Ledger theme & category metadata', () => {
-  test('uses exclusive Forest & Matcha palette with zero legacy #1D4ED8 blue', () => {
-    expect(COLORS.pineDeep).toBe('#12271D');
-    expect(COLORS.matchaBright).toBe('#A8DF7A');
-    expect(COLORS.sageCanvas).toBe('#EDF3E8');
+describe('Forest Pulse Botanical Pocket Ledger theme & category metadata', () => {
+  test('uses Forest Pulse 50-950 tonal scale anchored on #7CD644 with zero legacy blue', () => {
+    expect(FOREST_PULSE_SCALE[50]).toBe('#F3FAEE');
+    expect(FOREST_PULSE_SCALE[500]).toBe('#7CD644');
+    expect(FOREST_PULSE_SCALE[950]).toBe('#0B1D06');
+    expect(COLORS.primary).toBe('#7CD644');
+    expect(COLORS.secondary).toBe('#3FA35C');
+    expect(COLORS.accent).toBe('#AEB552');
+    expect(COLORS.neutral).toBe('#777F74');
+    expect(COLORS.pineDeep).toBe('#0B1D06');
+    expect(COLORS.matchaBright).toBe('#7CD644');
+    expect(COLORS.sageCanvas).toBe('#F3FAEE');
     expect(COLORS.surfaceWhite).toBe('#FFFFFF');
     expect(Object.values(COLORS)).not.toContain('#1D4ED8');
     expect(RADIUS.xl).toBe(28);
     expect(RADIUS.pill).toBe(9999);
-    expect(PULSE_RAMP).toEqual(['#EFF2EE', '#8AB874', '#4C7A47', '#264C34', '#12271D']);
+    expect(PULSE_RAMP).toEqual(['#EEF3EB', '#7CD644', '#3FA35C', '#214F0E', '#0B1D06']);
   });
 
   test('maps contiguous quota bands to approved Bahasa Indonesia & Overbudget labels', () => {
     expect(QUOTA_BAND_TOKENS.normal).toMatchObject({
       label: 'Aman',
-      barColor: '#A8DF7A',
-      badgeBg: '#E4F4D6',
-      badgeText: '#164223',
+      barColor: '#7CD644',
+      badgeBg: '#E3F5D6',
+      badgeText: '#214F0E',
     });
     expect(QUOTA_BAND_TOKENS.caution).toMatchObject({
       label: 'Waspada',

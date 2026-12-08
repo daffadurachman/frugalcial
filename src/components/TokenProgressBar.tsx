@@ -114,18 +114,20 @@ export function TokenProgressBar({
               <Pressable
                 testID="privacy-toggle-btn"
                 onPress={onTogglePrivacy}
-                hitSlop={8}
+                hitSlop={4}
                 style={styles.privacyBtn}
                 accessibilityRole="button"
                 accessibilityLabel={
                   privacyMasked ? 'Tampilkan nominal kuota' : 'Samarkan nominal kuota'
                 }
               >
-                {privacyMasked ? (
-                  <EyeOff size={16} strokeWidth={2} color={COLORS.pineDeep} />
-                ) : (
-                  <Eye size={16} strokeWidth={2} color={COLORS.pineDeep} />
-                )}
+                <View style={styles.privacyCircle}>
+                  {privacyMasked ? (
+                    <EyeOff size={16} strokeWidth={2} color={COLORS.pineDeep} />
+                  ) : (
+                    <Eye size={16} strokeWidth={2} color={COLORS.pineDeep} />
+                  )}
+                </View>
               </Pressable>
             ) : null}
           </View>
@@ -332,6 +334,14 @@ const styles = StyleSheet.create({
     color: COLORS.inkOnDarkMuted,
   },
   privacyBtn: {
+    width: MIN_TOUCH_TARGET,
+    height: MIN_TOUCH_TARGET,
+    margin: -6,
+    borderRadius: RADIUS.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  privacyCircle: {
     width: 32,
     height: 32,
     borderRadius: RADIUS.pill,

@@ -266,6 +266,23 @@ describe('Safe Savings adjustments, Insights aggregations, and 50k-row performan
     );
     expect(fridayDrill.items).toHaveLength(2);
     expect(fridayDrill.totalCount).toBe(2);
+
+    // F2 & M1: categoryBuckets sorted total DESC (excluding income & pending) + distinctExpenseDays
+    expect(summary.distinctExpenseDays).toBe(2);
+    expect(summary.categoryBuckets).toEqual([
+      { category: 'makan', total: 90_000, count: 1, percent: 64 },
+      { category: 'transport', total: 30_000, count: 1, percent: 21 },
+      { category: 'jajan', total: 20_000, count: 1, percent: 14 },
+    ]);
+
+    const categoryDrill = await ledger.getTransactionsByBucket(
+      { kind: 'category', category: 'makan', windowDays: 7 },
+      1,
+      10,
+      saturdayNoon
+    );
+    expect(categoryDrill.totalCount).toBe(1);
+    expect(categoryDrill.items[0]?.amount).toBe(90_000);
   });
 
   test('NFR-012: 50,000 transaction rows aggregate Insights in under 300 ms', async () => {

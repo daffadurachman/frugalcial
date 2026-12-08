@@ -5,14 +5,14 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
-  type SwitchProps,
   Text,
   TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { ChevronDown, ChevronUp } from 'lucide-react-native';
+import { BotanicalSwitch } from '../../src/components/BotanicalSwitch';
 import type { FontScaleMode, RolloverPolicy } from '../../src/domain/types';
 import { toLocalDate } from '../../src/domain/dates';
 import { formatIdr, parseIdrAmount } from '../../src/domain/idr';
@@ -25,6 +25,11 @@ import {
   exportBackupFile,
   pickBackupFile,
 } from '../../src/backup/localFileTransfer';
+import {
+  loadLatestPreRestoreBlob,
+  savePreRestoreEncryptedBlob,
+  type PreRestoreBackupMeta,
+} from '../../src/backup/preRestoreStore';
 import {
   loadAndroidBridgeState,
   type AndroidBridge,
@@ -43,9 +48,6 @@ const SAWERIA_URL = 'https://saweria.co/frugalcial';
 const KOFI_URL = 'https://ko-fi.com/frugalcial';
 const GITHUB_ISSUES_URL = 'https://github.com/frugalcial/frugalcial/issues/new';
 const OAUTH_STATE_STORAGE_KEY = 'frugalcial_oauth_state';
-const WEB_ACTIVE_THUMB_PROP = {
-  activeThumbColor: COLORS.pineDeep,
-} as Partial<SwitchProps>;
 
 const ROLLOVER_OPTIONS: readonly {
   readonly mode: RolloverPolicy;
@@ -92,6 +94,9 @@ export default function SettingsScreen() {
   const [passphrase, setPassphrase] = useState('');
   const [driveClientId, setDriveClientId] = useState('');
   const [driveToken, setDriveToken] = useState<string | null>(null);
+  const [showAdvancedCloud, setShowAdvancedCloud] = useState(false);
+  const [latestPreRestore, setLatestPreRestore] =
+    useState<PreRestoreBackupMeta | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [androidBridge, setAndroidBridge] = useState<AndroidBridge | null>(null);
   const oauthStateRef = useRef<string | null>(null);
@@ -104,6 +109,11 @@ export default function SettingsScreen() {
 
   useEffect(() => {
     void loadAndroidBridgeState().then(setAndroidBridge);
+    void loadLatestPreRestoreBlob().then((found) => {
+      if (found) {
+        setLatestPreRestore(found.meta);
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -125,6 +135,7 @@ export default function SettingsScreen() {
         return;
       }
       setDriveToken(parsed.accessToken);
+      setShowAdvancedCloud(true);
       setStatusMessage(
         'Sesi Google Drive aktif. Pilih Unggah atau Pulihkan dari Cloud.'
       );
@@ -165,6 +176,13 @@ export default function SettingsScreen() {
   }
 
   const effectiveScale = computeEffectiveFontScale(osScale, settings.font_scale);
+  const quotaDraftNum = Number(quotaDraft.replace(/\D/g, '')) || 0;
+  const formattedQuotaDraft =
+    quotaDraft === ''
+      ? ''
+      : quotaDraft === '0'
+      ? '0'
+      : String(quotaDraftNum).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
   async function handleSaveQuota() {
     const val = Number(quotaDraft.replace(/\D/g, ''));
@@ -208,8 +226,16 @@ export default function SettingsScreen() {
         return;
       }
       const res = await restoreEncryptedBackup(bytes, passphrase);
+      const fallbackName = `pre-restore-${toLocalDate(new Date())}-${Date.now()}.frugalcial`;
+      const savedPre = await savePreRestoreEncryptedBlob(
+        res.preRestoreEncryptedBlob,
+        fallbackName
+      );
+      if (savedPre) {
+        setLatestPreRestore(savedPre);
+      }
       setStatusMessage(
-        `Dipulihkan (${res.restored.transactions.length} transaksi). Snapshot cadangan lama tersedia (${res.preRestoreFallback.transactions.length} transaksi).`
+        `Dipulihkan (${res.restored.transactions.length} transaksi). Cadangan pra-restore terenkripsi disimpan (${savedPre?.filename ?? fallbackName}).`
       );
     } catch (err) {
       setStatusMessage(
@@ -296,17 +322,51 @@ export default function SettingsScreen() {
         existing.fileId
       );
       const res = await restoreEncryptedBackup(blob, passphrase);
+      const fallbackName = `pre-restore-${toLocalDate(new Date())}-${Date.now()}.frugalcial`;
+      const savedPre = await savePreRestoreEncryptedBlob(
+        res.preRestoreEncryptedBlob,
+        fallbackName
+      );
+      if (savedPre) {
+        setLatestPreRestore(savedPre);
+      }
       await updateSyncMetadata({
         provider: 'google_drive',
         last_synced_at: new Date().toISOString(),
         remote_file_id: existing.fileId,
       });
       setStatusMessage(
-        `Data lokal diganti atomik (${res.restored.transactions.length} transaksi dipulihkan; ${res.preRestoreFallback.transactions.length} transaksi lama dicadangkan di memori).`
+        `Data lokal diganti atomik (${res.restored.transactions.length} transaksi dipulihkan; cadangan pra-restore disimpan ke ${savedPre?.filename ?? fallbackName}).`
       );
     } catch (err) {
       setStatusMessage(
         err instanceof Error ? err.message : 'Gagal pulihkan dari Google Drive.'
+      );
+    }
+  }
+
+  async function handleRestorePreRestoreFallback() {
+    if (!passphrase) {
+      setStatusMessage(
+        'Masukkan passphrase yang digunakan saat restore untuk membuka cadangan sebelumnya.'
+      );
+      return;
+    }
+    try {
+      const latest = await loadLatestPreRestoreBlob();
+      if (!latest) {
+        setStatusMessage('Cadangan pra-restore tidak ditemukan.');
+        return;
+      }
+      const res = await restoreEncryptedBackup(latest.blob, passphrase);
+      setStatusMessage(
+        `Cadangan pra-restore dipulihkan (${res.restored.transactions.length} transaksi).`
+      );
+    } catch (err) {
+      setStatusMessage(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memulihkan cadangan pra-restore.'
       );
     }
   }
@@ -356,12 +416,18 @@ export default function SettingsScreen() {
           >
             Kuota & Rollover
           </Text>
-          <TextInput
-            value={quotaDraft}
-            onChangeText={(t) => setQuotaDraft(t.replace(/\D/g, ''))}
-            keyboardType="number-pad"
-            style={[styles.input, TABULAR_NUMS]}
-          />
+          <View style={styles.inputWell}>
+            <Text style={styles.inputPrefix}>Rp</Text>
+            <TextInput
+              value={formattedQuotaDraft}
+              onChangeText={(t) => setQuotaDraft(t.replace(/\D/g, ''))}
+              keyboardType="number-pad"
+              placeholder="100.000"
+              placeholderTextColor={COLORS.inkSecondary}
+              style={[styles.quotaInput, TABULAR_NUMS]}
+              accessibilityLabel="Kuota harian dasar IDR"
+            />
+          </View>
           <Pressable
             onPress={() => void handleSaveQuota()}
             style={styles.primaryBtn}
@@ -370,6 +436,9 @@ export default function SettingsScreen() {
             <Text style={styles.primaryBtnText}>Simpan Kuota Dasar</Text>
           </Pressable>
 
+          <Text style={styles.sectionSubLabel}>
+            Aturan Sisa Kuota Tengah Malam
+          </Text>
           <View style={styles.row}>
             {ROLLOVER_OPTIONS.map(({ mode, label }) => {
               const active = settings.rollover_mode === mode;
@@ -440,60 +509,35 @@ export default function SettingsScreen() {
             <Text style={styles.switchLabel}>
               Potong kuota otomatis dari notifikasi terverifikasi
             </Text>
-            <Switch
+            <BotanicalSwitch
               testID="auto-deduct-switch"
+              accessibilityLabel="Potong kuota otomatis dari notifikasi terverifikasi"
               value={settings.auto_log_high_confidence}
               onValueChange={(v) =>
                 void updateSettings({ auto_log_high_confidence: v })
               }
-              trackColor={{
-                false: COLORS.borderSage,
-                true: COLORS.matchaBright,
-              }}
-              thumbColor={
-                settings.auto_log_high_confidence
-                  ? COLORS.pineDeep
-                  : COLORS.surfaceWhite
-              }
-              {...WEB_ACTIVE_THUMB_PROP}
             />
           </View>
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>
               Simpan teks asli notifikasi lokal
             </Text>
-            <Switch
+            <BotanicalSwitch
+              accessibilityLabel="Simpan teks asli notifikasi lokal"
               value={settings.store_raw_payload}
               onValueChange={(v) =>
                 void updateSettings({ store_raw_payload: v })
               }
-              trackColor={{
-                false: COLORS.borderSage,
-                true: COLORS.matchaBright,
-              }}
-              thumbColor={
-                settings.store_raw_payload
-                  ? COLORS.pineDeep
-                  : COLORS.surfaceWhite
-              }
-              {...WEB_ACTIVE_THUMB_PROP}
             />
           </View>
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>
               Peringatan batas 20% & Overbudget
             </Text>
-            <Switch
+            <BotanicalSwitch
+              accessibilityLabel="Peringatan batas 20% dan Overbudget"
               value={settings.alerts_enabled}
               onValueChange={(v) => void updateSettings({ alerts_enabled: v })}
-              trackColor={{
-                false: COLORS.borderSage,
-                true: COLORS.matchaBright,
-              }}
-              thumbColor={
-                settings.alerts_enabled ? COLORS.pineDeep : COLORS.surfaceWhite
-              }
-              {...WEB_ACTIVE_THUMB_PROP}
             />
           </View>
           <Pressable
@@ -562,17 +606,10 @@ export default function SettingsScreen() {
           </View>
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>Mode Ringkas</Text>
-            <Switch
+            <BotanicalSwitch
+              accessibilityLabel="Mode Ringkas"
               value={settings.compact_mode}
               onValueChange={(v) => void updateSettings({ compact_mode: v })}
-              trackColor={{
-                false: COLORS.borderSage,
-                true: COLORS.matchaBright,
-              }}
-              thumbColor={
-                settings.compact_mode ? COLORS.pineDeep : COLORS.surfaceWhite
-              }
-              {...WEB_ACTIVE_THUMB_PROP}
             />
           </View>
         </View>
@@ -619,36 +656,70 @@ export default function SettingsScreen() {
               <Text style={styles.pillText}>Pulihkan .frugalcial</Text>
             </Pressable>
           </View>
-          <TextInput
-            value={driveClientId}
-            onChangeText={setDriveClientId}
-            placeholder="Google OAuth Client ID (opsional)"
-            placeholderTextColor={COLORS.inkSecondary}
-            style={styles.input}
-          />
-          <View style={styles.row}>
+          {latestPreRestore ? (
             <Pressable
-              onPress={() => void handleStartDriveOAuth()}
-              style={styles.pill}
+              testID="restore-pre-backup-btn"
+              onPress={() => void handleRestorePreRestoreFallback()}
+              style={styles.secondaryBtn}
               accessibilityRole="button"
             >
-              <Text style={styles.pillText}>Hubungkan Google Drive</Text>
+              <Text style={styles.secondaryBtnText}>
+                Pulihkan Cadangan Sebelumnya
+              </Text>
             </Pressable>
-            <Pressable
-              onPress={() => void handleDrivePush()}
-              style={styles.pill}
-              accessibilityRole="button"
-            >
-              <Text style={styles.pillText}>Unggah (Simpan Lokal)</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => void handleDrivePullReplace()}
-              style={styles.pill}
-              accessibilityRole="button"
-            >
-              <Text style={styles.pillText}>Pulihkan (Ganti Lokal)</Text>
-            </Pressable>
-          </View>
+          ) : null}
+
+          <Pressable
+            testID="advanced-cloud-toggle"
+            onPress={() => setShowAdvancedCloud((v) => !v)}
+            style={styles.secondaryBtn}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showAdvancedCloud }}
+          >
+            <Text style={styles.secondaryBtnText}>
+              Sinkronisasi Cloud Lanjutan (Eksperimental)
+            </Text>
+            {showAdvancedCloud ? (
+              <ChevronUp size={16} strokeWidth={2} color={COLORS.pineDeep} />
+            ) : (
+              <ChevronDown size={16} strokeWidth={2} color={COLORS.pineDeep} />
+            )}
+          </Pressable>
+
+          {showAdvancedCloud ? (
+            <>
+              <TextInput
+                value={driveClientId}
+                onChangeText={setDriveClientId}
+                placeholder="Google OAuth Client ID (opsional)"
+                placeholderTextColor={COLORS.inkSecondary}
+                style={styles.input}
+              />
+              <View style={styles.row}>
+                <Pressable
+                  onPress={() => void handleStartDriveOAuth()}
+                  style={styles.pill}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.pillText}>Hubungkan Google Drive</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void handleDrivePush()}
+                  style={styles.pill}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.pillText}>Unggah (Simpan Lokal)</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void handleDrivePullReplace()}
+                  style={styles.pill}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.pillText}>Pulihkan (Ganti Lokal)</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : null}
         </View>
 
         <View style={styles.card}>
@@ -730,6 +801,35 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.headingBold,
     color: COLORS.pineDeep,
   },
+  inputWell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    borderWidth: 1,
+    borderColor: COLORS.borderSage,
+    borderRadius: RADIUS.md,
+    minHeight: Math.max(48, MIN_TOUCH_TARGET),
+    paddingHorizontal: SPACING.md,
+    backgroundColor: COLORS.sageCanvas,
+  },
+  inputPrefix: {
+    fontFamily: FONTS.bodySemiBold,
+    fontSize: 15,
+    color: COLORS.inkSecondary,
+  },
+  quotaInput: {
+    flex: 1,
+    minHeight: Math.max(48, MIN_TOUCH_TARGET),
+    color: COLORS.pineDeep,
+    fontFamily: FONTS.bodyBold,
+    fontSize: 17,
+  },
+  sectionSubLabel: {
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.inkSecondary,
+    fontSize: 12,
+    marginTop: SPACING.xs,
+  },
   input: {
     borderWidth: 1,
     borderColor: COLORS.borderSage,
@@ -747,7 +847,7 @@ const styles = StyleSheet.create({
   },
   pill: {
     flexGrow: 1,
-    minWidth: 96,
+    minWidth: 76,
     minHeight: MIN_TOUCH_TARGET,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
@@ -803,14 +903,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderSage,
     backgroundColor: COLORS.surfaceMuted,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: SPACING.xs,
     paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
   },
   secondaryBtnText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.pineDeep,
     fontSize: 13,
+    textAlign: 'center',
+    flexShrink: 1,
   },
   muted: {
     fontFamily: FONTS.bodyRegular,

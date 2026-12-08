@@ -12,6 +12,11 @@ import { openExpoSqliteExecutor } from '../db/expoSqliteAdapter';
 import { migrateDatabase } from '../db/migrations';
 import type { SqliteExecutor } from '../db/sqlitePort';
 import type { BackupSnapshotV1 } from '../domain/schemas';
+import {
+  postQuotaAlertNative,
+  refreshPocketWidgetNative,
+  syncPrePeakReminderNative,
+} from '../native/androidBridge';
 import type { RuleSyncResult } from '../parser/ruleSyncClient';
 import {
   createBudgetLedger,
@@ -40,6 +45,16 @@ import type {
   TransactionId,
   TransactionType,
 } from '../domain/types';
+
+const UI_ONLY_SETTING_KEYS: ReadonlySet<string> = new Set([
+  'privacy_mask_enabled',
+  'font_scale',
+  'compact_mode',
+  'alerts_enabled',
+  'store_raw_payload',
+  'auto_log_high_confidence',
+  'peak_reminder_enabled',
+]);
 
 export interface UndoBannerState {
   readonly txId: TransactionId;
@@ -107,6 +122,7 @@ export interface LedgerContextValue {
   ): Promise<{
     readonly restored: BackupSnapshotV1;
     readonly preRestoreFallback: BackupSnapshotV1;
+    readonly preRestoreEncryptedBlob: Uint8Array;
   }>;
   syncRemoteRules(manifestUrl: string): Promise<RuleSyncResult>;
   updateSyncMetadata(patch: SyncMetadataPatch): Promise<SyncMetadata | null>;
@@ -200,6 +216,12 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
     setInsights(ins);
     setHabitSummary(habit);
     setSyncMetadata(syncMeta);
+    void refreshPocketWidgetNative();
+    void syncPrePeakReminderNative(
+      cfg.peak_reminder_enabled && cfg.alerts_enabled,
+      ins.canonicalPrePeakHour ?? ins.peakHour?.hour ?? null,
+      ins.distinctExpenseDays
+    );
   }, []);
 
   useEffect(() => {
@@ -306,6 +328,9 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
         if (!ledger) return;
         const res = await ledger.recordManualTransaction(input);
         setLastAlert(res.triggeredAlert);
+        if (res.triggeredAlert !== null) {
+          void postQuotaAlertNative(res.triggeredAlert, res.snapshot.remaining);
+        }
         await hydrateFromLedger(ledger);
       },
       getTransactionById,
@@ -321,6 +346,12 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
             await ledger.updateSettings(evaluation.settingsPatch);
           }
           setLastAlert(evaluation.triggeredAlert);
+          if (evaluation.triggeredAlert !== null) {
+            void postQuotaAlertNative(
+              evaluation.triggeredAlert,
+              res.snapshot.remaining
+            );
+          }
         }
         await hydrateFromLedger(ledger);
         return { pastDayWarning: res.pastDayWarning };
@@ -340,6 +371,9 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
         if (!ledger) return;
         const res = await ledger.resolvePendingCapture(tx.id, action);
         setLastAlert(res.triggeredAlert);
+        if (res.triggeredAlert !== null) {
+          void postQuotaAlertNative(res.triggeredAlert, res.snapshot.remaining);
+        }
         if (undoLabel && action.kind !== 'undo') {
           setUndoBanner({
             txId: tx.id,
@@ -391,7 +425,24 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
       },
       async updateSettings(patch: Partial<AppSettings>) {
         if (!ledger) return;
-        await ledger.updateSettings(patch);
+        const keys = Object.keys(patch);
+        const isUiOnly =
+          keys.length > 0 && keys.every((k) => UI_ONLY_SETTING_KEYS.has(k));
+        const updated = await ledger.updateSettings(patch);
+        if (isUiOnly) {
+          setSettings(updated);
+          if ('privacy_mask_enabled' in patch) {
+            void refreshPocketWidgetNative();
+          }
+          if ('peak_reminder_enabled' in patch || 'alerts_enabled' in patch) {
+            void syncPrePeakReminderNative(
+              updated.peak_reminder_enabled && updated.alerts_enabled,
+              insights?.canonicalPrePeakHour ?? insights?.peakHour?.hour ?? null,
+              insights?.distinctExpenseDays ?? 0
+            );
+          }
+          return;
+        }
         await hydrateFromLedger(ledger);
       },
       async adjustSavings(

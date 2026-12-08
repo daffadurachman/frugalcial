@@ -36,6 +36,7 @@ export interface QuickAmountInputProps {
   readonly fontScale: number;
   readonly quotaSnapshot?: QuotaSnapshot | null;
   readonly txType?: TransactionType;
+  readonly bleedHorizontal?: boolean;
 }
 
 function formatDigitsWithDots(amount: number): string {
@@ -58,6 +59,7 @@ export function QuickAmountInput({
   fontScale,
   quotaSnapshot,
   txType = 'expense',
+  bleedHorizontal = false,
 }: QuickAmountInputProps) {
   const numericValue = Number(value.replace(/\D/g, '')) || 0;
 
@@ -134,8 +136,14 @@ export function QuickAmountInput({
         testID="quick-chips-scroll"
         horizontal
         showsHorizontalScrollIndicator={false}
-        style={styles.chipsScrollView}
-        contentContainerStyle={styles.chipsScroll}
+        style={[
+          styles.chipsScrollView,
+          bleedHorizontal && styles.chipsScrollViewBleed,
+        ]}
+        contentContainerStyle={[
+          styles.chipsScroll,
+          bleedHorizontal && styles.chipsScrollBleed,
+        ]}
       >
         {numericValue > 0 ? (
           <Pressable
@@ -224,11 +232,18 @@ const styles = StyleSheet.create({
     width: '100%',
     alignSelf: 'stretch',
   },
+  chipsScrollViewBleed: {
+    width: 'auto',
+    marginHorizontal: -SPACING.lg,
+  },
   chipsScroll: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
     paddingHorizontal: SPACING.xs,
+  },
+  chipsScrollBleed: {
+    paddingHorizontal: SPACING.lg,
   },
   resetChip: {
     minHeight: MIN_TOUCH_TARGET,

@@ -10,8 +10,19 @@ const LISTENER_CLASS =
   'id.frugalcial.app.notifications.FrugalcialNotificationListenerService';
 const RECEIVER_CLASS =
   'id.frugalcial.app.notifications.FrugalcialNotificationActionReceiver';
+const REMINDER_RECEIVER_CLASS =
+  'id.frugalcial.app.notifications.FrugalcialReminderReceiver';
+const WIDGET_PROVIDER_CLASS =
+  'id.frugalcial.app.notifications.FrugalcialPocketWidgetProvider';
 const PACKAGE_IMPORT =
   'import id.frugalcial.app.notifications.FrugalcialPackage';
+
+function ensurePermission(permissions, name) {
+  const exists = permissions.some((p) => p?.$?.['android:name'] === name);
+  if (!exists) {
+    permissions.push({ $: { 'android:name': name } });
+  }
+}
 
 function applyFrugalcialAndroidManifest(androidManifest) {
   const manifest = androidManifest.manifest;
@@ -21,14 +32,8 @@ function applyFrugalcialAndroidManifest(androidManifest) {
   manifest['uses-permission'] = manifest['uses-permission'] || [];
   const permissions = manifest['uses-permission'];
 
-  const hasPostNotif = permissions.some(
-    (p) => p?.$?.['android:name'] === 'android.permission.POST_NOTIFICATIONS'
-  );
-  if (!hasPostNotif) {
-    permissions.push({
-      $: { 'android:name': 'android.permission.POST_NOTIFICATIONS' },
-    });
-  }
+  ensurePermission(permissions, 'android.permission.POST_NOTIFICATIONS');
+  ensurePermission(permissions, 'android.permission.RECEIVE_BOOT_COMPLETED');
 
   const adIdIdx = permissions.findIndex(
     (p) =>
@@ -76,15 +81,68 @@ function applyFrugalcialAndroidManifest(androidManifest) {
     }
 
     app.receiver = app.receiver || [];
-    const hasReceiver = app.receiver.some(
+    const hasActionReceiver = app.receiver.some(
       (r) => r?.$?.['android:name'] === RECEIVER_CLASS
     );
-    if (!hasReceiver) {
+    if (!hasActionReceiver) {
       app.receiver.push({
         $: {
           'android:name': RECEIVER_CLASS,
           'android:exported': 'false',
         },
+      });
+    }
+
+    const hasReminderReceiver = app.receiver.some(
+      (r) => r?.$?.['android:name'] === REMINDER_RECEIVER_CLASS
+    );
+    if (!hasReminderReceiver) {
+      app.receiver.push({
+        $: {
+          'android:name': REMINDER_RECEIVER_CLASS,
+          'android:exported': 'false',
+        },
+        'intent-filter': [
+          {
+            action: [
+              { $: { 'android:name': 'android.intent.action.BOOT_COMPLETED' } },
+              { $: { 'android:name': 'android.intent.action.TIMEZONE_CHANGED' } },
+              { $: { 'android:name': 'android.intent.action.DATE_CHANGED' } },
+            ],
+          },
+        ],
+      });
+    }
+
+    const hasWidgetProvider = app.receiver.some(
+      (r) => r?.$?.['android:name'] === WIDGET_PROVIDER_CLASS
+    );
+    if (!hasWidgetProvider) {
+      app.receiver.push({
+        $: {
+          'android:name': WIDGET_PROVIDER_CLASS,
+          'android:label': 'Pocket Token Frugalcial',
+          'android:exported': 'true',
+        },
+        'intent-filter': [
+          {
+            action: [
+              {
+                $: {
+                  'android:name': 'android.appwidget.action.APPWIDGET_UPDATE',
+                },
+              },
+            ],
+          },
+        ],
+        'meta-data': [
+          {
+            $: {
+              'android:name': 'android.appwidget.provider',
+              'android:resource': '@xml/frugalcial_pocket_widget_info',
+            },
+          },
+        ],
       });
     }
   }
@@ -115,6 +173,38 @@ function injectFrugalcialPackage(contents) {
   return updated;
 }
 
+function copyFrugalcialAndroidFiles(platformProjectRoot) {
+  const targetKtDir = path.join(
+    platformProjectRoot,
+    'app/src/main/java/id/frugalcial/app/notifications'
+  );
+  fs.mkdirSync(targetKtDir, { recursive: true });
+  const sourceDir = path.resolve(__dirname, 'android');
+  for (const file of fs.readdirSync(sourceDir)) {
+    if (file.endsWith('.kt')) {
+      fs.copyFileSync(
+        path.join(sourceDir, file),
+        path.join(targetKtDir, file)
+      );
+    }
+  }
+
+  const sourceResDir = path.join(sourceDir, 'res');
+  if (fs.existsSync(sourceResDir)) {
+    for (const subDir of ['layout', 'xml', 'drawable']) {
+      const fromSub = path.join(sourceResDir, subDir);
+      if (!fs.existsSync(fromSub)) continue;
+      const toSub = path.join(platformProjectRoot, 'app/src/main/res', subDir);
+      fs.mkdirSync(toSub, { recursive: true });
+      for (const file of fs.readdirSync(fromSub)) {
+        if (file.endsWith('.xml')) {
+          fs.copyFileSync(path.join(fromSub, file), path.join(toSub, file));
+        }
+      }
+    }
+  }
+}
+
 function withFrugalcialAndroid(config) {
   config = withAndroidManifest(config, (cfg) => {
     cfg.modResults = applyFrugalcialAndroidManifest(cfg.modResults);
@@ -129,20 +219,7 @@ function withFrugalcialAndroid(config) {
   config = withDangerousMod(config, [
     'android',
     async (cfg) => {
-      const targetDir = path.join(
-        cfg.modRequest.platformProjectRoot,
-        'app/src/main/java/id/frugalcial/app/notifications'
-      );
-      fs.mkdirSync(targetDir, { recursive: true });
-      const sourceDir = path.resolve(__dirname, 'android');
-      for (const file of fs.readdirSync(sourceDir)) {
-        if (file.endsWith('.kt')) {
-          fs.copyFileSync(
-            path.join(sourceDir, file),
-            path.join(targetDir, file)
-          );
-        }
-      }
+      copyFrugalcialAndroidFiles(cfg.modRequest.platformProjectRoot);
       return cfg;
     },
   ]);
@@ -153,3 +230,4 @@ function withFrugalcialAndroid(config) {
 module.exports = withFrugalcialAndroid;
 module.exports.applyFrugalcialAndroidManifest = applyFrugalcialAndroidManifest;
 module.exports.injectFrugalcialPackage = injectFrugalcialPackage;
+module.exports.copyFrugalcialAndroidFiles = copyFrugalcialAndroidFiles;

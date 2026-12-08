@@ -88,6 +88,7 @@ class FrugalcialNotificationListenerService : NotificationListenerService() {
                     sourceApp = parsed.sourceApp,
                     sourcePackage = pkg,
                     rawPayload = text,
+                    category = parsed.category,
                     note = parsed.snippet,
                     confirmed = parsed.confirmed,
                     timestampMs = postTimeMs
@@ -102,12 +103,16 @@ class FrugalcialNotificationListenerService : NotificationListenerService() {
                         amount = parsed.amount,
                         txType = parsed.txType
                     )
-                } else if (inserted.triggeredAlert != null) {
-                    postQuotaAlert(
-                        context = applicationContext,
-                        alert = inserted.triggeredAlert,
-                        remainingAmount = inserted.remainingAmount
-                    )
+                } else {
+                    FrugalcialPocketWidgetProvider.requestUpdateAll(applicationContext)
+                    if (inserted.triggeredAlert != null) {
+                        postQuotaAlert(
+                            context = applicationContext,
+                            alert = inserted.triggeredAlert,
+                            remainingAmount = inserted.remainingAmount,
+                            privacyMasked = settings.privacyMaskEnabled
+                        )
+                    }
                 }
             } catch (_: Throwable) {
                 // Keep single-thread background executor alive on unexpected vendor payload exceptions.
@@ -155,8 +160,8 @@ class FrugalcialNotificationListenerService : NotificationListenerService() {
             .setContentTitle("$typeLabel ${formatIdrKotlin(amount)} ($sourceApp)")
             .setContentText(bodyText)
             .setAutoCancel(true)
-            .addAction(0, "Confirm", confirmPi)
-            .addAction(0, "Ignore", ignorePi)
+            .addAction(0, "Konfirmasi", confirmPi)
+            .addAction(0, "Abaikan", ignorePi)
 
         nm.notify(notifId, builder.build())
     }
@@ -192,16 +197,22 @@ class FrugalcialNotificationListenerService : NotificationListenerService() {
             }
         }
 
-        fun postQuotaAlert(context: Context, alert: String, remainingAmount: Long) {
+        fun postQuotaAlert(
+            context: Context,
+            alert: String,
+            remainingAmount: Long,
+            privacyMasked: Boolean = false
+        ) {
             if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
                 return
             }
             ensureChannels(context)
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val formattedRemaining = if (privacyMasked) "Rp ••••••" else formatIdrKotlin(remainingAmount)
             val body = if (alert == "depleted_0") {
                 "Kuota harian habis. Pengeluaran berikutnya melewati batas."
             } else {
-                "Sisa kuota harian <=20%: ${formatIdrKotlin(remainingAmount)} tersisa."
+                "Sisa kuota harian <=20%: $formattedRemaining tersisa."
             }
             val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS)
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
@@ -209,6 +220,28 @@ class FrugalcialNotificationListenerService : NotificationListenerService() {
                 .setContentText(body)
                 .setAutoCancel(true)
             nm.notify(9001, builder.build())
+        }
+
+        fun postPrePeakNotification(
+            context: Context,
+            peakHour: Int,
+            remainingAmount: Long,
+            privacyMasked: Boolean
+        ) {
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                return
+            }
+            ensureChannels(context)
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val hourLabel = String.format(Locale.US, "%02d:00", peakHour.coerceIn(0, 23))
+            val remainingLabel = if (privacyMasked) "Rp ••••••" else formatIdrKotlin(remainingAmount)
+            val body = "Sebentar lagi jam rawan boros ($hourLabel). Sisa kuota hari ini: $remainingLabel."
+            val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+                .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                .setContentTitle("Pengingat Jam Rawan Boros")
+                .setContentText(body)
+                .setAutoCancel(true)
+            nm.notify(9002, builder.build())
         }
     }
 }

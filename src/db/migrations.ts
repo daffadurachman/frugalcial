@@ -11,7 +11,7 @@ export interface MigrateOptions {
   readonly seedDefaultRules?: boolean;
 }
 
-/** Runs idempotent SQLite v1.1 migrations and optional initial provider rule seeding. */
+/** Runs idempotent SQLite v1.1 migrations and version-aware provider rule seeding (SCHEMA_VERSION = 1). */
 export async function migrateDatabase(
   db: SqliteExecutor,
   options: MigrateOptions = {}
@@ -33,11 +33,24 @@ export async function migrateDatabase(
     const syncRow = await db.getFirst<{ id: number }>(
       'SELECT id FROM sync_metadata WHERE id = 1'
     );
-    const rulesRow = seedDefaultRules
-      ? await db.getFirst<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM parser_rules')
-      : { cnt: 1 };
-    if (syncRow !== null && (rulesRow?.cnt ?? 0) > 0) {
+    if (syncRow !== null && !seedDefaultRules) {
       return;
+    }
+    if (syncRow !== null && seedDefaultRules) {
+      const existingRules = await db.getAll<{
+        rule_id: string;
+        rule_version: number;
+      }>('SELECT rule_id, rule_version FROM parser_rules');
+      const versionById = new Map(
+        existingRules.map((r) => [r.rule_id, r.rule_version])
+      );
+      const allUpToDate = DEFAULT_SEED_RULES.every((rule) => {
+        const curVer = versionById.get(rule.rule_id);
+        return curVer !== undefined && curVer >= rule.rule_version;
+      });
+      if (allUpToDate) {
+        return;
+      }
     }
   }
 
@@ -58,9 +71,17 @@ export async function migrateDatabase(
     if (seedDefaultRules) {
       for (const rule of DEFAULT_SEED_RULES) {
         await tx.run(
-          `INSERT OR IGNORE INTO parser_rules
+          `INSERT INTO parser_rules
             (rule_id, package_name, display_name, tx_type, regex_pattern, ignore_pattern, is_active, rule_version)
-           VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+           ON CONFLICT(rule_id) DO UPDATE SET
+             package_name = excluded.package_name,
+             display_name = excluded.display_name,
+             tx_type = excluded.tx_type,
+             regex_pattern = excluded.regex_pattern,
+             ignore_pattern = excluded.ignore_pattern,
+             rule_version = excluded.rule_version
+           WHERE parser_rules.rule_version < excluded.rule_version`,
           [
             rule.rule_id,
             rule.package_name,

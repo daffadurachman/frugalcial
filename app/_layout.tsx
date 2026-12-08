@@ -1,4 +1,5 @@
 import React from 'react';
+import { Platform } from 'react-native';
 import { Stack } from 'expo-router';
 import { useFonts } from 'expo-font';
 import { PlusJakartaSans_600SemiBold } from '@expo-google-fonts/plus-jakarta-sans/600SemiBold';
@@ -10,6 +11,10 @@ import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LedgerProvider } from '../src/ui/LedgerProvider';
 import { COLORS, FONTS } from '../src/ui/theme';
+
+export const unstable_settings = {
+  initialRouteName: '(tabs)',
+} as const;
 
 export const BUNDLED_FONTS = {
   PlusJakartaSans_600SemiBold,
@@ -34,7 +39,11 @@ export default function RootLayout() {
             headerTintColor: COLORS.inkPrimary,
             headerTitleStyle: { fontFamily: FONTS.headingBold },
             headerShadowVisible: false,
-            contentStyle: { backgroundColor: COLORS.sageCanvas },
+            animation: Platform.OS === 'web' ? 'none' : 'default',
+            contentStyle: {
+              backgroundColor: COLORS.sageCanvas,
+              overflow: 'hidden',
+            },
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -43,7 +52,14 @@ export default function RootLayout() {
             name="add-transaction"
             options={{
               headerShown: false,
-              presentation: 'modal',
+              presentation:
+                Platform.OS === 'web' ? 'transparentModal' : 'modal',
+              animation:
+                Platform.OS === 'web' ? 'fade' : 'slide_from_bottom',
+              contentStyle: {
+                backgroundColor:
+                  Platform.OS === 'web' ? 'transparent' : COLORS.sageCanvas,
+              },
             }}
           />
         </Stack>

@@ -169,7 +169,7 @@ describe('Notification filter, default capture mode, and 5-provider corpus', () 
       expect(longOutcome.confirmed).toBe(false); // Generic fallback never auto-deducts
     }
 
-    expect(corpusFixtures.length).toBeGreaterThanOrEqual(25);
+    expect(corpusFixtures.length).toBeGreaterThanOrEqual(50);
     for (const fixture of corpusFixtures) {
       const outcome = parseNotification(
         {
@@ -192,8 +192,32 @@ describe('Notification filter, default capture mode, and 5-provider corpus', () 
           expect(outcome.amount).toBe(fixture.expectedAmount);
           expect(outcome.txType).toBe(fixture.expectedTxType);
           expect(outcome.confirmed).toBe(fixture.expectedConfirmed);
+          if ('expectedCategory' in fixture && fixture.expectedCategory) {
+            expect({ id: fixture.id, category: outcome.category }).toEqual({
+              id: fixture.id,
+              category: fixture.expectedCategory,
+            });
+          }
         }
       }
+    }
+
+    const youthChannels = [
+      'com.shopee.id',
+      'com.shopeepay.id',
+      'ovo.id',
+      'id.co.bankbkemobile.digitalbank',
+      'com.jago.digitalBanking',
+      'com.bca.mybca.omni.android',
+      'com.bcadigital.blu',
+    ];
+    for (const pkg of youthChannels) {
+      const pkgRules = defaultRules.filter((r) => r.package_name === pkg);
+      expect({ pkg, debit: pkgRules.some((r) => r.tx_type === 'expense') }).toEqual({ pkg, debit: true });
+      expect({ pkg, credit: pkgRules.some((r) => r.tx_type === 'income') }).toEqual({ pkg, credit: true });
+      const pkgFixtures = corpusFixtures.filter((f) => f.packageName === pkg);
+      expect({ pkg, hasPromo: pkgFixtures.some((f) => f.expectedKind === 'ignored') }).toEqual({ pkg, hasPromo: true });
+      expect({ pkg, matched: pkgFixtures.filter((f) => f.expectedKind === 'matched').length >= 2 }).toEqual({ pkg, matched: true });
     }
 
     const trailingSentenceDot = parseNotification(

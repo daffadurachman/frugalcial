@@ -9,6 +9,7 @@ import { TransactionRow } from '../TransactionRow';
 import { QuickAmountInput } from '../QuickAmountInput';
 import { applyKeypadDigit, NumericKeypad } from '../NumericKeypad';
 import { SpendingPeakChart } from '../SpendingPeakChart';
+import { CategoryLeakCard } from '../CategoryLeakCard';
 import { parseIdrAmount } from '../../domain/idr';
 import { parseLocalDate, parseLocalHour } from '../../domain/dates';
 import {
@@ -96,6 +97,13 @@ describe('Accessibility scaling & core Botanical components', () => {
 
     await fireEvent.press(baseView.getByTestId('privacy-toggle-btn'));
     expect(onTogglePrivacy).toHaveBeenCalledTimes(1);
+    const privacyBtnStyle = Array.isArray(
+      baseView.getByTestId('privacy-toggle-btn').props.style
+    )
+      ? Object.assign({}, ...baseView.getByTestId('privacy-toggle-btn').props.style)
+      : baseView.getByTestId('privacy-toggle-btn').props.style;
+    expect(privacyBtnStyle.width).toBeGreaterThanOrEqual(44);
+    expect(privacyBtnStyle.height).toBeGreaterThanOrEqual(44);
 
     await fireEvent.press(baseView.getByText('Pengeluaran'));
     expect(onPressExpense).toHaveBeenCalledTimes(1);
@@ -139,8 +147,15 @@ describe('Accessibility scaling & core Botanical components', () => {
       { date: parseLocalDate('2026-12-02'), isToday: false, isFuture: true, status: 'none', spent: 0, effectiveAllocation: null },
     ];
 
+    const onSelectDate = jest.fn();
     const view = await render(
-      <DateStrip items={items} controlledDaysLast7={5} trackedDaysLast7={7} fontScale={1} />
+      <DateStrip
+        items={items}
+        controlledDaysLast7={5}
+        trackedDaysLast7={7}
+        fontScale={1}
+        onSelectDate={onSelectDate}
+      />
     );
 
     expect(view.getByText('5 dari 7 hari terakhir sesuai kuota')).toBeTruthy();
@@ -148,7 +163,14 @@ describe('Accessibility scaling & core Botanical components', () => {
     const styleFlat = Array.isArray(todayPill.props.style)
       ? Object.assign({}, ...todayPill.props.style)
       : todayPill.props.style;
-    expect(styleFlat.backgroundColor).toBe('#B5E68B');
+    expect(styleFlat.backgroundColor).toBe('#A0DF74');
+
+    await fireEvent.press(view.getByTestId('date-pill-2026-11-30'));
+    expect(onSelectDate).toHaveBeenCalledWith(items[2]);
+
+    onSelectDate.mockClear();
+    await fireEvent.press(todayPill);
+    expect(onSelectDate).not.toHaveBeenCalled();
   });
 
   test('ConfirmationCard uses Indonesian actions, collapses mute/edit into overflow menu, and stacks vertically at 360dp@1.35x', async () => {
@@ -193,13 +215,16 @@ describe('Accessibility scaling & core Botanical components', () => {
     expect(onIgnore).toHaveBeenCalledTimes(1);
 
     await fireEvent.press(crossDayView.getByTestId('confirmation-overflow-btn'));
-    expect(crossDayView.getByText('Ubah nominal')).toBeTruthy();
+    expect(crossDayView.getByText('Ubah nominal & kategori')).toBeTruthy();
     await fireEvent.press(crossDayView.getByText(/Bisukan notifikasi/));
     expect(onMute).toHaveBeenCalledWith('com.bca');
 
     const sameDayView = await render(
       <ConfirmationCard
-        transaction={makePendingTx({ budgetDate: parseLocalDate('2026-12-01') })}
+        transaction={makePendingTx({
+          budgetDate: parseLocalDate('2026-12-01'),
+          category: 'jajan',
+        })}
         todayDate={parseLocalDate('2026-12-01')}
         viewportWidth={400}
         effectiveFontScale={1.0}
@@ -209,8 +234,22 @@ describe('Accessibility scaling & core Botanical components', () => {
         onMutePackage={onMute}
       />
     );
+    expect(sameDayView.getByText('Jajan')).toBeTruthy();
     await fireEvent.press(sameDayView.getByText('Konfirmasi'));
     expect(onConfirm).toHaveBeenCalledTimes(3);
+
+    // Edit category in overflow menu -> Ubah nominal & kategori -> Tagihan -> Simpan & Konfirmasi
+    await fireEvent.press(sameDayView.getByTestId('confirmation-overflow-btn'));
+    await fireEvent.press(sameDayView.getByText('Ubah nominal & kategori'));
+    await fireEvent.press(sameDayView.getByText('Tagihan'));
+    await fireEvent.press(sameDayView.getByText('Simpan & Konfirmasi'));
+    expect(onEditConfirm).toHaveBeenCalledWith(
+      expect.anything(),
+      50_000,
+      'expense',
+      undefined,
+      'tagihan'
+    );
   });
 
   test('TransactionRow renders Title Case category, Otomatis badge, wraps at >=1.2x, and preserves minHeight >= 48 in Compact Mode', async () => {
@@ -315,5 +354,57 @@ describe('Accessibility scaling & core Botanical components', () => {
     expect(getByText(/Puncak: Jum \(Rp140\.000\)/)).toBeTruthy();
     await fireEvent.press(getByText('Jum'));
     expect(onSelect).toHaveBeenCalledWith('2026-12-04');
+
+    const lockedReminder = await render(
+      <SpendingPeakChart
+        title="Pengeluaran 7 hari"
+        bars={[{ key: '2026-12-04', label: 'Jum', value: 140_000, isPeak: true }]}
+        onSelectBar={onSelect}
+        fontScale={1}
+        peakReminderEnabled
+        onTogglePeakReminder={jest.fn()}
+        distinctExpenseDays={2}
+      />
+    );
+    expect(
+      lockedReminder.getByText(
+        'Notifikasi aktif otomatis setelah 5 hari tercatat (2/5 hari)'
+      )
+    ).toBeTruthy();
+  });
+
+  test('CategoryLeakCard renders sorted category breakdown, masks amounts under privacy mode, and triggers drill-down', async () => {
+    const onSelectCategory = jest.fn();
+    const view = await render(
+      <CategoryLeakCard
+        buckets={[
+          { category: 'makan', total: 90_000, count: 2, percent: 60 },
+          { category: 'jajan', total: 60_000, count: 3, percent: 40 },
+        ]}
+        windowDays={7}
+        privacyMasked={false}
+        fontScale={1}
+        onSelectCategory={onSelectCategory}
+      />
+    );
+    expect(view.getByText(/Kategori Bocor Halus/)).toBeTruthy();
+    expect(view.getByText('Makan')).toBeTruthy();
+    expect(view.getByText('60%')).toBeTruthy();
+    expect(view.getByText('Rp90.000')).toBeTruthy();
+
+    await fireEvent.press(view.getByText('Makan'));
+    expect(onSelectCategory).toHaveBeenCalledWith('makan');
+
+    const maskedView = await render(
+      <CategoryLeakCard
+        buckets={[{ category: 'makan', total: 90_000, count: 2, percent: 100 }]}
+        windowDays={7}
+        privacyMasked
+        fontScale={1}
+        onSelectCategory={onSelectCategory}
+      />
+    );
+    expect(maskedView.queryByText('Rp90.000')).toBeNull();
+    expect(maskedView.getByText('Rp ••••••')).toBeTruthy();
   });
 });

@@ -15,17 +15,22 @@ import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { Bell, SlidersHorizontal, Sparkles, Wallet, X } from 'lucide-react-native';
 import { ConfirmationCard } from '../../src/components/ConfirmationCard';
 import { DateStrip } from '../../src/components/DateStrip';
+import { DaySummarySheet } from '../../src/components/DaySummarySheet';
+import { QuickQuotaModal } from '../../src/components/QuickQuotaModal';
 import { TokenProgressBar } from '../../src/components/TokenProgressBar';
 import { TransactionRow } from '../../src/components/TransactionRow';
 import { formatIdr } from '../../src/domain/idr';
 import type {
   AlertThreshold,
+  DayStripItem,
+  LedgerTransaction,
   NotificationTransaction,
   QuotaSnapshot,
   TransactionCategory,
 } from '../../src/domain/types';
 import {
   loadAndroidBridgeState,
+  MIN_PRE_PEAK_REMINDER_DAYS,
   type AndroidBridge,
 } from '../../src/native/androidBridge';
 import { useLedger } from '../../src/ui/LedgerProvider';
@@ -95,6 +100,29 @@ export interface HomeScreenProps {
   readonly nowOverride?: Date;
 }
 
+export type PrimaryHomeBannerKind =
+  | 'clock_skew'
+  | 'ask_rollover'
+  | 'android_setup'
+  | 'pre_peak'
+  | 'rollover_celebration';
+
+/** Selects at most 1 banner above the Hero Pocket Card so 360dp viewports stay above-the-fold. */
+export function selectPrimaryHomeBanner(flags: {
+  readonly hasClockSkew: boolean;
+  readonly hasAskRollover: boolean;
+  readonly showAndroidSetupCard: boolean;
+  readonly inPrePeakWindow: boolean;
+  readonly showRolloverCelebration: boolean;
+}): PrimaryHomeBannerKind | null {
+  if (flags.hasClockSkew) return 'clock_skew';
+  if (flags.hasAskRollover) return 'ask_rollover';
+  if (flags.showAndroidSetupCard) return 'android_setup';
+  if (flags.inPrePeakWindow) return 'pre_peak';
+  if (flags.showRolloverCelebration) return 'rollover_celebration';
+  return null;
+}
+
 /** Derives persistent Home quota banner visibility from current quota band and alert preference. */
 export function deriveQuotaBannerAlert(
   band: QuotaSnapshot['band'],
@@ -129,15 +157,22 @@ export default function HomeScreen({
     pendingCaptures,
     todayTransactions,
     undoBanner,
+    setBaseQuota,
     resolvePendingCapture,
     triggerUndo,
     resolveAskRollover,
     mutePackage,
     updateSettings,
+    getTransactionsByBucket,
   } = useLedger();
 
   const [expandPending, setExpandPending] = useState(false);
   const [celebrationDismissed, setCelebrationDismissed] = useState(false);
+  const [quickQuotaOpen, setQuickQuotaOpen] = useState(false);
+  const [selectedDay, setSelectedDay] = useState<{
+    readonly item: DayStripItem;
+    readonly transactions: readonly LedgerTransaction[];
+  } | null>(null);
   const [androidBridge, setAndroidBridge] = useState<AndroidBridge | null>(
     androidBridgeOverride ?? null
   );
@@ -186,6 +221,16 @@ export default function HomeScreen({
     }
   }
 
+  async function handleSelectPastDay(item: DayStripItem) {
+    if (item.isToday || item.isFuture) return;
+    const res = await getTransactionsByBucket(
+      { kind: 'date', date: item.date },
+      1,
+      50
+    );
+    setSelectedDay({ item, transactions: res.items });
+  }
+
   if (initError) {
     return (
       <View style={styles.center}>
@@ -228,14 +273,26 @@ export default function HomeScreen({
     snapshot.rolloverResolution.kind !== 'awaiting_ask';
 
   const now = nowOverride ?? new Date();
-  const peakHour = insights?.peakHour?.hour ?? null;
+  const peakHour =
+    insights?.canonicalPrePeakHour ?? insights?.peakHour?.hour ?? null;
+  const distinctExpenseDays = insights?.distinctExpenseDays ?? 0;
   const inPrePeakWindow =
     settings.peak_reminder_enabled &&
+    settings.alerts_enabled &&
+    distinctExpenseDays >= MIN_PRE_PEAK_REMINDER_DAYS &&
     peakHour !== null &&
     ((now.getHours() === (peakHour + 23) % 24 && now.getMinutes() >= 30) ||
       now.getHours() === peakHour);
   const peakHourFormatted =
     peakHour !== null ? `${String(peakHour).padStart(2, '0')}:00` : '';
+
+  const primaryTopBanner = selectPrimaryHomeBanner({
+    hasClockSkew: snapshot.rolloverResolution.kind === 'clock_skew',
+    hasAskRollover: snapshot.rolloverResolution.kind === 'awaiting_ask',
+    showAndroidSetupCard,
+    inPrePeakWindow,
+    showRolloverCelebration,
+  });
 
   const activeQuotaBanner = deriveQuotaBannerAlert(
     snapshot.band,
@@ -250,60 +307,21 @@ export default function HomeScreen({
           controlledDaysLast7={habitSummary.controlledDaysLast7}
           trackedDaysLast7={habitSummary.trackedDaysLast7}
           fontScale={effectiveScale}
+          onSelectDate={(item) => void handleSelectPastDay(item)}
         />
       ) : null}
 
-      {inPrePeakWindow ? (
-        <View style={styles.celebrationBanner}>
-          <View style={styles.celebrationIcon}>
-            <Bell size={16} strokeWidth={2} color={COLORS.stateNormalText} />
-          </View>
-          <View style={styles.celebrationBody}>
-            <Text
-              style={[
-                styles.celebrationText,
-                TABULAR_NUMS,
-                { fontSize: scaledFont(13, effectiveScale) },
-              ]}
-            >
-              {`Sebentar lagi jam rawan boros (${peakHourFormatted}). Sisa kuota hari ini masih ${settings.privacy_mask_enabled ? 'Rp ••••••' : formatIdr(snapshot.remaining)}.`}
-            </Text>
-          </View>
+      {primaryTopBanner === 'clock_skew' &&
+      snapshot.rolloverResolution.kind === 'clock_skew' ? (
+        <View style={styles.infoBanner}>
+          <Text style={styles.infoText}>
+            {`Jam perangkat mundur sebelum ${snapshot.rolloverResolution.latestDate}. Rollover dilewati agar data tetap aman.`}
+          </Text>
         </View>
       ) : null}
 
-      {showRolloverCelebration && habitSummary?.recentSavedRollover ? (
-        <View style={styles.celebrationBanner}>
-          <View style={styles.celebrationIcon}>
-            <Sparkles size={16} strokeWidth={2} color={COLORS.stateNormalText} />
-          </View>
-          <View style={styles.celebrationBody}>
-            <Text
-              style={[
-                styles.celebrationText,
-                TABULAR_NUMS,
-                { fontSize: scaledFont(13, effectiveScale) },
-              ]}
-            >
-              {settings.privacy_mask_enabled
-                ? 'Kemarin hemat •••• — masuk Safe Savings!'
-                : `Kemarin hemat ${formatIdr(habitSummary.recentSavedRollover.amount)} — masuk Safe Savings! Total: ${formatIdr(savingsBalance)}`}
-            </Text>
-          </View>
-          <Pressable
-            testID="dismiss-celebration-btn"
-            onPress={() => setCelebrationDismissed(true)}
-            hitSlop={6}
-            style={styles.dismissBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Tutup pesan tabungan"
-          >
-            <X size={16} strokeWidth={2} color={COLORS.stateNormalText} />
-          </Pressable>
-        </View>
-      ) : null}
-
-      {snapshot.rolloverResolution.kind === 'awaiting_ask' ? (
+      {primaryTopBanner === 'ask_rollover' &&
+      snapshot.rolloverResolution.kind === 'awaiting_ask' ? (
         <View style={styles.askBanner}>
           <Text
             style={[
@@ -312,7 +330,11 @@ export default function HomeScreen({
               { fontSize: scaledFont(14, effectiveScale) },
             ]}
           >
-            {`Sisa kemarin ${formatIdr(snapshot.rolloverResolution.leftover)} (${snapshot.rolloverResolution.sourceDate}).`}
+            {`Sisa kemarin ${
+              settings.privacy_mask_enabled
+                ? 'Rp ••••••'
+                : formatIdr(snapshot.rolloverResolution.leftover)
+            } (${snapshot.rolloverResolution.sourceDate}).`}
           </Text>
           <View style={styles.askButtons}>
             <Pressable
@@ -347,7 +369,7 @@ export default function HomeScreen({
         </View>
       ) : null}
 
-      {showAndroidSetupCard && androidBridge ? (
+      {primaryTopBanner === 'android_setup' && androidBridge ? (
         <View
           style={[
             styles.setupCard,
@@ -418,6 +440,63 @@ export default function HomeScreen({
         </View>
       ) : null}
 
+      {primaryTopBanner === 'pre_peak' ? (
+        <View style={styles.celebrationBanner}>
+          <View style={styles.celebrationIcon}>
+            <Bell size={16} strokeWidth={2} color={COLORS.stateNormalText} />
+          </View>
+          <View style={styles.celebrationBody}>
+            <Text
+              style={[
+                styles.celebrationText,
+                TABULAR_NUMS,
+                { fontSize: scaledFont(13, effectiveScale) },
+              ]}
+            >
+              {`Sebentar lagi jam rawan boros (${peakHourFormatted}). Sisa kuota hari ini masih ${
+                settings.privacy_mask_enabled
+                  ? 'Rp ••••••'
+                  : formatIdr(snapshot.remaining)
+              }.`}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
+      {primaryTopBanner === 'rollover_celebration' &&
+      habitSummary?.recentSavedRollover ? (
+        <View style={styles.celebrationBanner}>
+          <View style={styles.celebrationIcon}>
+            <Sparkles size={16} strokeWidth={2} color={COLORS.stateNormalText} />
+          </View>
+          <View style={styles.celebrationBody}>
+            <Text
+              style={[
+                styles.celebrationText,
+                TABULAR_NUMS,
+                { fontSize: scaledFont(13, effectiveScale) },
+              ]}
+            >
+              {settings.privacy_mask_enabled
+                ? 'Kemarin hemat •••• — masuk Safe Savings!'
+                : `Kemarin hemat ${formatIdr(
+                    habitSummary.recentSavedRollover.amount
+                  )} — masuk Safe Savings! Total: ${formatIdr(savingsBalance)}`}
+            </Text>
+          </View>
+          <Pressable
+            testID="dismiss-celebration-btn"
+            onPress={() => setCelebrationDismissed(true)}
+            hitSlop={6}
+            style={styles.dismissBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Tutup pesan tabungan"
+          >
+            <X size={16} strokeWidth={2} color={COLORS.stateNormalText} />
+          </Pressable>
+        </View>
+      ) : null}
+
       <TokenProgressBar
         snapshot={snapshot}
         fontScale={effectiveScale}
@@ -445,7 +524,11 @@ export default function HomeScreen({
       {activeQuotaBanner === 'low_20' ? (
         <View testID="quota-caution-banner" style={styles.cautionBanner}>
           <Text style={styles.cautionBannerText}>
-            {`Kuota menipis (<= 20%): sisa ${settings.privacy_mask_enabled ? 'Rp ••••••' : formatIdr(snapshot.remaining)} untuk hari ini.`}
+            {`Kuota menipis (≤ 20%): sisa ${
+              settings.privacy_mask_enabled
+                ? 'Rp ••••••'
+                : formatIdr(snapshot.remaining)
+            } untuk hari ini.`}
           </Text>
         </View>
       ) : null}
@@ -454,14 +537,6 @@ export default function HomeScreen({
         <View testID="quota-depleted-banner" style={styles.depletedBanner}>
           <Text style={styles.depletedBannerText}>
             Kuota harian habis. Pengeluaran berikutnya masuk status Overbudget.
-          </Text>
-        </View>
-      ) : null}
-
-      {snapshot.rolloverResolution.kind === 'clock_skew' ? (
-        <View style={styles.infoBanner}>
-          <Text style={styles.infoText}>
-            {`Jam perangkat mundur sebelum ${snapshot.rolloverResolution.latestDate}. Rollover dilewati agar data tetap aman.`}
           </Text>
         </View>
       ) : null}
@@ -502,13 +577,20 @@ export default function HomeScreen({
                     `${item.sourceApp} diabaikan`
                   )
                 }
-                onEditConfirm={(item, amount, txType, targetDateMode) =>
+                onEditConfirm={(
+                  item,
+                  amount,
+                  txType,
+                  targetDateMode,
+                  category
+                ) =>
                   void resolvePendingCapture(
                     item,
                     {
                       kind: 'edit_and_confirm',
                       amount,
                       type: txType,
+                      category,
                       targetDateMode: targetDateMode ?? 'today_quota',
                     },
                     `${item.sourceApp} diperbarui`
@@ -617,6 +699,7 @@ export default function HomeScreen({
               transaction={tx}
               effectiveFontScale={effectiveScale}
               compactMode={settings.compact_mode}
+              privacyMasked={settings.privacy_mask_enabled}
               onPress={(item) =>
                 router.push({
                   pathname: '/add-transaction',
@@ -651,7 +734,7 @@ export default function HomeScreen({
                   { fontSize: scaledFont(20, effectiveScale) },
                 ]}
               >
-                Frugalcial
+                {isWide ? 'Kuota Hari Ini' : 'Frugalcial'}
               </Text>
               <Text
                 style={[
@@ -687,7 +770,7 @@ export default function HomeScreen({
               ) : null}
 
               <Pressable
-                onPress={() => router.push('/onboarding')}
+                onPress={() => setQuickQuotaOpen(true)}
                 hitSlop={4}
                 style={styles.iconCircleBtn}
                 accessibilityRole="button"
@@ -715,6 +798,35 @@ export default function HomeScreen({
           )}
         </View>
       </ScrollView>
+
+      <QuickQuotaModal
+        visible={quickQuotaOpen}
+        initialAllocation={snapshot.baseAllocation}
+        fontScale={effectiveScale}
+        onClose={() => setQuickQuotaOpen(false)}
+        onSave={async (amount) => {
+          await setBaseQuota(amount);
+        }}
+      />
+
+      <DaySummarySheet
+        visible={selectedDay !== null}
+        dayItem={selectedDay?.item ?? null}
+        dateLabel={
+          selectedDay ? formatIndonesianHeaderDate(selectedDay.item.date) : ''
+        }
+        transactions={selectedDay?.transactions ?? []}
+        privacyMasked={settings.privacy_mask_enabled}
+        compactMode={settings.compact_mode}
+        fontScale={effectiveScale}
+        onClose={() => setSelectedDay(null)}
+        onSelectTransaction={(tx) =>
+          router.push({
+            pathname: '/add-transaction',
+            params: { id: tx.id },
+          })
+        }
+      />
 
       {undoBanner ? (
         <View
@@ -808,8 +920,8 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   iconCircleBtn: {
-    width: 40,
-    height: 40,
+    width: MIN_TOUCH_TARGET,
+    height: MIN_TOUCH_TARGET,
     borderRadius: RADIUS.pill,
     backgroundColor: COLORS.surfaceWhite,
     borderWidth: 1,
@@ -819,8 +931,8 @@ const styles = StyleSheet.create({
   },
   healthDot: {
     position: 'absolute',
-    top: 8,
-    right: 8,
+    top: 9,
+    right: 9,
     width: 8,
     height: 8,
     borderRadius: RADIUS.pill,
@@ -1006,7 +1118,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderSage,
     borderWidth: 1,
     borderRadius: RADIUS.lg,
-    padding: SPACING.xl,
+    padding: SPACING.lg,
     alignItems: 'center',
     gap: SPACING.sm,
   },

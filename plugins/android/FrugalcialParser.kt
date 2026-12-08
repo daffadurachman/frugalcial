@@ -14,6 +14,7 @@ data class NativeParseMatch(
     val txType: String,
     val sourceApp: String,
     val confirmed: Boolean,
+    val category: String,
     val snippet: String
 )
 
@@ -40,6 +41,23 @@ object FrugalcialParser {
     private val balancePrefixRegex = Regex("(?:saldo|sisa|limit)\\s*:?\\s*$", RegexOption.IGNORE_CASE)
     private val currencyTokenRegex = Regex("(?:Rp|IDR)\\.?\\s*[\\d.,]*\\d", RegexOption.IGNORE_CASE)
     private const val MAX_REGEX_LENGTH = 300
+
+    private val categoryRules: List<Pair<String, Regex>> = listOf(
+        "transport" to Regex("""\b(?:goride|gocar|grabbike|grabcar|bluebird|maxim|indrive|kai|commuter|mrt|lrt|transjakarta|e-toll|tol|pertamina|shell|spbu|parkir|bensin|tiket\s+kereta|tiket\s+pesawat|tiket\s+bus)\b""", RegexOption.IGNORE_CASE),
+        "tagihan" to Regex("""\b(?:pln|token\s+listrik|pdam|bpjs|indihome|biznet|myrepublic|telkomsel|indosat|xl|tri|smartfren|pulsa|paket\s+data|tagihan|iuran|wifi|cicilan|asuransi|kos|kost)\b""", RegexOption.IGNORE_CASE),
+        "makan" to Regex("""\b(?:gofood|grabfood|shopeefood|warteg|warung|resto|restoran|rumah\s+makan|bakmi|mie|ayam|soto|bakso|nasi|padang|sate|kantin|hokben|mcd|kfc|solaria|sushi|pizza)\b""", RegexOption.IGNORE_CASE),
+        "jajan" to Regex("""\b(?:kopi|coffee|cafe|kafe|boba|teh|matcha|eskrim|es\s+krim|snack|jajan|indomaret|alfamart|alfamidi|lawson|familymart|starbucks|fore|kenangan|tuku|janji\s+jiwa|roti|bakery|martabak|chatime|mixue)\b""", RegexOption.IGNORE_CASE),
+        "lainnya" to Regex("""\b(?:transfer|kirim\s+dana|kirim\s+uang|tarik\s+tunai)\b""", RegexOption.IGNORE_CASE)
+    )
+
+    fun classifyCategory(text: String, txType: String): String {
+        if (txType == "income") return "lainnya"
+        val sample = text.take(MAX_TEXT_LENGTH)
+        for ((cat, regex) in categoryRules) {
+            if (regex.containsMatchIn(sample)) return cat
+        }
+        return "jajan"
+    }
 
     private data class GroupFrame(
         var hasQuantifierInside: Boolean = false,
@@ -188,6 +206,118 @@ object FrugalcialParser {
             "income",
             "(?:Berhasil terima|Isi saldo|Top up)\\s+(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
             "(?:diskon|cashback|promo|voucher|dana kaget)"
+        ),
+        NativeParserRule(
+            "shopee-app-debit",
+            "com.shopee.id",
+            "ShopeePay",
+            "expense",
+            "(?:Pembayaran|Bayar|Transfer|QRIS)\\s+(?:ShopeePay\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+            "(?:diskon|cashback|promo|voucher|koin|gratis ongkir|spaylater limit)"
+        ),
+        NativeParserRule(
+            "shopee-app-credit",
+            "com.shopee.id",
+            "ShopeePay",
+            "income",
+            "(?:Top up|Isi saldo|Saldo masuk|Terima dana)\\s+(?:ShopeePay\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+            "(?:diskon|cashback|promo|voucher|koin|gratis ongkir)"
+        ),
+        NativeParserRule(
+            "shopeepay-debit",
+            "com.shopeepay.id",
+            "ShopeePay",
+            "expense",
+            "(?:Pembayaran|Bayar|Transfer|QRIS)\\s+(?:ShopeePay\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+            "(?:diskon|cashback|promo|voucher|koin|gratis ongkir)"
+        ),
+        NativeParserRule(
+            "shopeepay-credit",
+            "com.shopeepay.id",
+            "ShopeePay",
+            "income",
+            "(?:Top up|Isi saldo|Saldo masuk|Terima dana)\\s+(?:ShopeePay\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+            "(?:diskon|cashback|promo|voucher|koin|gratis ongkir)"
+        ),
+        NativeParserRule(
+            "ovo-debit",
+            "ovo.id",
+            "OVO",
+            "expense",
+            "(?:Pembayaran|Bayar|Transfer|Transaksi|QRIS)\\s+(?:OVO\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+            "(?:diskon|cashback|promo|voucher|ovo points|poin|undian)"
+        ),
+        NativeParserRule(
+            "ovo-credit",
+            "ovo.id",
+            "OVO",
+            "income",
+            "(?:Top up|Isi saldo|Dana masuk|Transfer masuk)\\s+(?:OVO\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+            "(?:diskon|cashback|promo|voucher|ovo points|poin|undian)"
+        ),
+        NativeParserRule(
+            "seabank-debit",
+            "id.co.bankbkemobile.digitalbank",
+            "SeaBank",
+            "expense",
+            "(?:Pembayaran|Transfer|QRIS|Transaksi)\\s+(?:keluar\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)\\s+(?:berhasil|sukses)",
+            "(?:diskon|cashback|promo|voucher|bunga tabungan|undian)"
+        ),
+        NativeParserRule(
+            "seabank-credit",
+            "id.co.bankbkemobile.digitalbank",
+            "SeaBank",
+            "income",
+            "(?:Transfer masuk|Dana masuk|Terima transfer)\\s+(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+            "(?:diskon|cashback|promo|voucher|undian)"
+        ),
+        NativeParserRule(
+            "jago-debit",
+            "com.jago.digitalBanking",
+            "Bank Jago",
+            "expense",
+            "(?:Pembayaran|Transfer|QRIS|Transaksi|Kirim uang)\\s+(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)\\s+(?:berhasil|sukses)",
+            "(?:diskon|cashback|promo|voucher|kantong promo|otp)"
+        ),
+        NativeParserRule(
+            "jago-credit",
+            "com.jago.digitalBanking",
+            "Bank Jago",
+            "income",
+            "(?:Uang masuk|Dana masuk|Transfer masuk)\\s+(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+            "(?:diskon|cashback|promo|voucher|otp)"
+        ),
+        NativeParserRule(
+            "mybca-debit",
+            "com.bca.mybca.omni.android",
+            "myBCA",
+            "expense",
+            "(?:Pembayaran|Transfer|QRIS|Debit|Transaksi)\\s+(?:berhasil\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+            "(?:diskon|cashback|promo|voucher|otp|kode akses)"
+        ),
+        NativeParserRule(
+            "mybca-credit",
+            "com.bca.mybca.omni.android",
+            "myBCA",
+            "income",
+            "(?:Dana masuk|Transfer masuk|Kredit)\\s+(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+            "(?:diskon|cashback|promo|voucher|otp|kode akses)"
+        ),
+        NativeParserRule(
+            "blu-debit",
+            "com.bcadigital.blu",
+            "blu by BCA",
+            "expense",
+            "(?:Pembayaran|Transfer|QRIS|Transaksi)\\s+(?:blu\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)\\s+(?:berhasil|sukses)",
+            "(?:diskon|cashback|promo|voucher|blurewards|otp)"
+        ),
+        NativeParserRule(
+            "blu-credit",
+            "com.bcadigital.blu",
+            "blu by BCA",
+            "income",
+            "(?:Dana masuk|Transfer masuk|Terima dana)\\s+(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+            "(?:diskon|cashback|promo|voucher|blurewards|otp)"
         )
     )
 
@@ -246,6 +376,7 @@ object FrugalcialParser {
                 txType = rule.txType,
                 sourceApp = rule.displayName,
                 confirmed = autoLogHighConfidence,
+                category = classifyCategory(combined, rule.txType),
                 snippet = snippet
             )
         }
@@ -264,6 +395,7 @@ object FrugalcialParser {
                 txType = "expense",
                 sourceApp = title.ifBlank { packageName },
                 confirmed = false,
+                category = classifyCategory(combined, "expense"),
                 snippet = snippet
             )
         }

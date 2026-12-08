@@ -10,6 +10,7 @@ export interface TransactionRowProps {
   readonly transaction: LedgerTransaction;
   readonly effectiveFontScale: number;
   readonly compactMode: boolean;
+  readonly privacyMasked?: boolean;
   readonly onPress?: (tx: LedgerTransaction) => void;
 }
 
@@ -17,6 +18,7 @@ export function TransactionRow({
   transaction,
   effectiveFontScale,
   compactMode,
+  privacyMasked = false,
   onPress,
 }: TransactionRowProps) {
   const shouldWrap = effectiveFontScale >= 1.2;
@@ -24,6 +26,9 @@ export function TransactionRow({
   const minRowHeight = compactMode ? 48 : 56;
   const hourLabel = `${String(transaction.localHour).padStart(2, '0')}:00`;
   const amountPrefix = transaction.type === 'income' ? '+' : '-';
+  const formattedAmount = privacyMasked
+    ? `${amountPrefix}Rp ••••••`
+    : `${amountPrefix}${formatIdr(transaction.amount)}`;
   const categoryMeta = getCategoryMeta(transaction.category);
   const title = transaction.note || categoryMeta.label;
   const isAuto = transaction.source === 'notification';
@@ -66,7 +71,7 @@ export function TransactionRow({
                 { fontSize: scaledFont(15, effectiveFontScale) },
               ]}
             >
-              {`${amountPrefix}${formatIdr(transaction.amount)}`}
+              {formattedAmount}
             </Text>
           </View>
           <View style={styles.metaLine}>
@@ -144,7 +149,7 @@ export function TransactionRow({
               { fontSize: scaledFont(15, effectiveFontScale) },
             ]}
           >
-            {`${amountPrefix}${formatIdr(transaction.amount)}`}
+            {formattedAmount}
           </Text>
         </View>
       )}

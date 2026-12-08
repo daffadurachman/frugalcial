@@ -49,6 +49,19 @@ export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) 
   }, [isReady, settings]);
 
   const numericValue = Number(digits.replace(/\D/g, '')) || 0;
+  const formattedDigits =
+    digits === ''
+      ? ''
+      : digits === '0'
+      ? '0'
+      : String(numericValue).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const numericMonthly = Number(monthlyInput.replace(/\D/g, '')) || 0;
+  const formattedMonthly =
+    monthlyInput === ''
+      ? ''
+      : monthlyInput === '0'
+      ? '0'
+      : String(numericMonthly).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
   function applyMonthlyHelper(text: string) {
     const clean = text.replace(/\D/g, '');
@@ -141,13 +154,13 @@ export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) 
         <View style={styles.inputWell}>
           <Text style={styles.inputPrefix}>Rp</Text>
           <TextInput
-            value={digits}
+            value={formattedDigits}
             onChangeText={(t) => {
               setDigits(t.replace(/\D/g, ''));
               setErrorMsg(null);
             }}
             keyboardType="number-pad"
-            placeholder="100000"
+            placeholder="100.000"
             placeholderTextColor={COLORS.inkSecondary}
             style={[styles.input, TABULAR_NUMS]}
             accessibilityLabel="Kuota harian IDR"
@@ -178,10 +191,10 @@ export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) 
             <View style={styles.inputWell}>
               <Text style={styles.inputPrefix}>Rp</Text>
               <TextInput
-                value={monthlyInput}
+                value={formattedMonthly}
                 onChangeText={applyMonthlyHelper}
                 keyboardType="number-pad"
-                placeholder="3000000"
+                placeholder="3.000.000"
                 placeholderTextColor={COLORS.inkSecondary}
                 style={[styles.input, TABULAR_NUMS]}
               />
