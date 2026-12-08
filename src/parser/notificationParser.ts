@@ -1,4 +1,10 @@
-import type { IdrAmount, ParserRuleRecord, TransactionType } from '../domain/types';
+import type {
+  IdrAmount,
+  ParserRuleRecord,
+  TransactionCategory,
+  TransactionType,
+} from '../domain/types';
+import { classifyTransactionCategory } from './categoryClassifier';
 import { normalizeIdrAmount } from './idrNormalizer';
 import { validateRegexSafety } from './redosValidator';
 
@@ -38,6 +44,7 @@ export type ParseOutcome =
       readonly sourceApp: string;
       readonly confidence: 'high' | 'low';
       readonly confirmed: boolean;
+      readonly category: TransactionCategory;
       readonly snippet: string;
     }
   | {
@@ -128,6 +135,7 @@ export function parseNotification(
       sourceApp: rule.display_name,
       confidence: 'high',
       confirmed: autoLogHighConfidence,
+      category: classifyTransactionCategory(combinedText, rule.tx_type),
       snippet: makeSnippet(payload.text || combinedText),
     };
   }
@@ -159,6 +167,7 @@ export function parseNotification(
         sourceApp: payload.title.trim() || payload.packageName,
         confidence: 'low',
         confirmed: false,
+        category: classifyTransactionCategory(combinedText, 'expense'),
         snippet: makeSnippet(payload.text || combinedText),
       };
     }

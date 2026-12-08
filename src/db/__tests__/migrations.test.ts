@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { describe, expect, test } from '@jest/globals';
 import { SCHEMA_VERSION } from '../schema';
 import { migrateDatabase } from '../migrations';
+import { DEFAULT_SEED_RULES } from '../seedRules';
 import { createNodeSqliteExecutor } from './nodeSqliteAdapter';
 
 describe('SQLite v1.1 schema & migrations', () => {
@@ -68,6 +69,53 @@ describe('SQLite v1.1 schema & migrations', () => {
       'SELECT DISTINCT package_name FROM parser_rules ORDER BY package_name'
     );
     expect(seededRules.length).toBeGreaterThanOrEqual(5);
+  });
+
+  test('v1.1 -> v1.2 upgrade upserts new seed rules without SCHEMA_VERSION bump, preserving muted packages and disabled rules', async () => {
+    const db = createNodeSqliteExecutor(':memory:');
+    // Simulate a v1.1 install: schema at SCHEMA_VERSION with only one legacy rule (disabled by user, older version).
+    await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
+    await db.run(
+      `INSERT INTO parser_rules (rule_id, package_name, display_name, tx_type, regex_pattern, ignore_pattern, is_active, rule_version)
+       VALUES ('bca-mobile-debit', 'com.bca', 'BCA Mobile', 'expense', 'legacy-pattern', NULL, 0, 0)`
+    );
+    await db.run(
+      "INSERT INTO muted_packages (package_name, muted_at) VALUES ('com.bca', '2026-12-01T00:00:00.000Z')"
+    );
+
+    await migrateDatabase(db, { enableWal: false, seedDefaultRules: true });
+
+    const ids = await db.getAll<{ rule_id: string }>('SELECT rule_id FROM parser_rules');
+    const idSet = new Set(ids.map((r) => r.rule_id));
+    for (const rule of DEFAULT_SEED_RULES) {
+      expect(idSet.has(rule.rule_id)).toBe(true);
+    }
+
+    const legacy = await db.getFirst<{ is_active: number; rule_version: number; regex_pattern: string }>(
+      "SELECT is_active, rule_version, regex_pattern FROM parser_rules WHERE rule_id = 'bca-mobile-debit'"
+    );
+    expect(legacy?.is_active).toBe(0);
+    expect(legacy?.rule_version).toBeGreaterThanOrEqual(1);
+    expect(legacy?.regex_pattern).not.toBe('legacy-pattern');
+
+    const muted = await db.getAll<{ package_name: string }>('SELECT package_name FROM muted_packages');
+    expect(muted.map((m) => m.package_name)).toEqual(['com.bca']);
+
+    const userVersion = await db.getFirst<{ user_version: number }>('PRAGMA user_version');
+    expect(userVersion?.user_version).toBe(SCHEMA_VERSION);
+  });
+
+  test('seed upsert never downgrades a rule that remote sync already bumped to a newer version', async () => {
+    const db = createNodeSqliteExecutor(':memory:');
+    await migrateDatabase(db, { enableWal: false, seedDefaultRules: true });
+    await db.run(
+      "UPDATE parser_rules SET regex_pattern = 'remote-newer', rule_version = 99 WHERE rule_id = 'gopay-debit'"
+    );
+    await migrateDatabase(db, { enableWal: false, seedDefaultRules: true });
+    const row = await db.getFirst<{ regex_pattern: string; rule_version: number }>(
+      "SELECT regex_pattern, rule_version FROM parser_rules WHERE rule_id = 'gopay-debit'"
+    );
+    expect(row).toEqual({ regex_pattern: 'remote-newer', rule_version: 99 });
   });
 
   test('daily_budgets omits spent column and enforces positive base_allocation', async () => {

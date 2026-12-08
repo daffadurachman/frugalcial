@@ -88,5 +88,131 @@
     "regex_pattern": "(?:Berhasil terima|Isi saldo|Top up)\\s+(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
     "ignore_pattern": "(?:diskon|cashback|promo|voucher|dana kaget)",
     "rule_version": 1
+  },
+  {
+    "rule_id": "shopee-app-debit",
+    "package_name": "com.shopee.id",
+    "display_name": "ShopeePay",
+    "tx_type": "expense",
+    "regex_pattern": "(?:Pembayaran|Bayar|Transfer|QRIS)\\s+(?:ShopeePay\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|koin|gratis ongkir|spaylater limit)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "shopee-app-credit",
+    "package_name": "com.shopee.id",
+    "display_name": "ShopeePay",
+    "tx_type": "income",
+    "regex_pattern": "(?:Top up|Isi saldo|Saldo masuk|Terima dana)\\s+(?:ShopeePay\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|koin|gratis ongkir)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "shopeepay-debit",
+    "package_name": "com.shopeepay.id",
+    "display_name": "ShopeePay",
+    "tx_type": "expense",
+    "regex_pattern": "(?:Pembayaran|Bayar|Transfer|QRIS)\\s+(?:ShopeePay\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|koin|gratis ongkir)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "shopeepay-credit",
+    "package_name": "com.shopeepay.id",
+    "display_name": "ShopeePay",
+    "tx_type": "income",
+    "regex_pattern": "(?:Top up|Isi saldo|Saldo masuk|Terima dana)\\s+(?:ShopeePay\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|koin|gratis ongkir)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "ovo-debit",
+    "package_name": "ovo.id",
+    "display_name": "OVO",
+    "tx_type": "expense",
+    "regex_pattern": "(?:Pembayaran|Bayar|Transfer|Transaksi|QRIS)\\s+(?:OVO\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|ovo points|poin|undian)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "ovo-credit",
+    "package_name": "ovo.id",
+    "display_name": "OVO",
+    "tx_type": "income",
+    "regex_pattern": "(?:Top up|Isi saldo|Dana masuk|Transfer masuk)\\s+(?:OVO\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|ovo points|poin|undian)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "seabank-debit",
+    "package_name": "id.co.bankbkemobile.digitalbank",
+    "display_name": "SeaBank",
+    "tx_type": "expense",
+    "regex_pattern": "(?:Pembayaran|Transfer|QRIS|Transaksi)\\s+(?:keluar\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)\\s+(?:berhasil|sukses)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|bunga tabungan|undian)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "seabank-credit",
+    "package_name": "id.co.bankbkemobile.digitalbank",
+    "display_name": "SeaBank",
+    "tx_type": "income",
+    "regex_pattern": "(?:Transfer masuk|Dana masuk|Terima transfer)\\s+(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|undian)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "jago-debit",
+    "package_name": "com.jago.digitalBanking",
+    "display_name": "Bank Jago",
+    "tx_type": "expense",
+    "regex_pattern": "(?:Pembayaran|Transfer|QRIS|Transaksi|Kirim uang)\\s+(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)\\s+(?:berhasil|sukses)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|kantong promo|otp)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "jago-credit",
+    "package_name": "com.jago.digitalBanking",
+    "display_name": "Bank Jago",
+    "tx_type": "income",
+    "regex_pattern": "(?:Uang masuk|Dana masuk|Transfer masuk)\\s+(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|otp)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "mybca-debit",
+    "package_name": "com.bca.mybca.omni.android",
+    "display_name": "myBCA",
+    "tx_type": "expense",
+    "regex_pattern": "(?:Pembayaran|Transfer|QRIS|Debit|Transaksi)\\s+(?:berhasil\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|otp|kode akses)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "mybca-credit",
+    "package_name": "com.bca.mybca.omni.android",
+    "display_name": "myBCA",
+    "tx_type": "income",
+    "regex_pattern": "(?:Dana masuk|Transfer masuk|Kredit)\\s+(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|otp|kode akses)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "blu-debit",
+    "package_name": "com.bcadigital.blu",
+    "display_name": "blu by BCA",
+    "tx_type": "expense",
+    "regex_pattern": "(?:Pembayaran|Transfer|QRIS|Transaksi)\\s+(?:blu\\s+)?(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)\\s+(?:berhasil|sukses)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|blurewards|otp)",
+    "rule_version": 1
+  },
+  {
+    "rule_id": "blu-credit",
+    "package_name": "com.bcadigital.blu",
+    "display_name": "blu by BCA",
+    "tx_type": "income",
+    "regex_pattern": "(?:Dana masuk|Transfer masuk|Terima dana)\\s+(?:sebesar\\s+)?(?:Rp|IDR)\\s*(?<amount>[\\d.,]+)",
+    "ignore_pattern": "(?:diskon|cashback|promo|voucher|blurewards|otp)",
+    "rule_version": 1
   }
 ]
