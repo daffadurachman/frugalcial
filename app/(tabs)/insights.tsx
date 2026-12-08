@@ -44,6 +44,29 @@ import {
 
 type ChartMode = '7d' | '30d' | 'hours';
 
+const SHORT_MONTHS_ID = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+] as const;
+
+function formatShortDateId(isoDate: string): string {
+  const parts = isoDate.split('-').map(Number);
+  const month = parts[1] ?? 1;
+  const day = parts[2] ?? 1;
+  const monthLabel = SHORT_MONTHS_ID[month - 1] ?? '';
+  return monthLabel ? `${day} ${monthLabel}` : isoDate.slice(5);
+}
+
 interface DrillDownState {
   readonly filter: BucketFilter;
   readonly label: string;
@@ -130,7 +153,7 @@ export default function InsightsScreen() {
         }))
       : insights.dailyBuckets.map((b) => ({
           key: b.date,
-          label: b.date.slice(5),
+          label: formatShortDateId(b.date),
           value: b.total,
           isPeak: insights.peakDay?.date === b.date,
         }));
@@ -160,7 +183,11 @@ export default function InsightsScreen() {
       );
     } else {
       const date = parseLocalDate(key);
-      await loadDrillPage({ kind: 'date', date }, `Tanggal ${date}`, 1);
+      await loadDrillPage(
+        { kind: 'date', date },
+        `Tanggal ${formatShortDateId(date)}`,
+        1
+      );
     }
   }
 
@@ -327,9 +354,25 @@ export default function InsightsScreen() {
         ) : null}
       </View>
 
-      <Modal visible={drillState !== null} animationType="slide" transparent>
+      <Modal
+        visible={drillState !== null}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setDrillState(null)}
+      >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setDrillState(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Tutup rincian analitik"
+          />
+          <View
+            style={[
+              styles.modalCard,
+              { paddingBottom: Math.max(SPACING.xl, insets.bottom + SPACING.md) },
+            ]}
+          >
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
                 {drillState ? `${drillState.label} (${drillState.totalCount})` : ''}
@@ -343,21 +386,24 @@ export default function InsightsScreen() {
               </Pressable>
             </View>
             <ScrollView>
-              {drillState?.items.map((tx) => (
-                <TransactionRow
-                  key={tx.id}
-                  transaction={tx}
-                  effectiveFontScale={effectiveScale}
-                  compactMode={settings.compact_mode}
-                  onPress={(item) => {
-                    setDrillState(null);
-                    router.push({
-                      pathname: '/add-transaction',
-                      params: { id: item.id },
-                    });
-                  }}
-                />
-              ))}
+              <View style={styles.txList}>
+                {drillState?.items.map((tx) => (
+                  <TransactionRow
+                    key={tx.id}
+                    transaction={tx}
+                    effectiveFontScale={effectiveScale}
+                    compactMode={settings.compact_mode}
+                    privacyMasked={settings.privacy_mask_enabled}
+                    onPress={(item) => {
+                      setDrillState(null);
+                      router.push({
+                        pathname: '/add-transaction',
+                        params: { id: item.id },
+                      });
+                    }}
+                  />
+                ))}
+              </View>
             </ScrollView>
             {drillState && totalPages > 1 ? (
               <View style={styles.paginationRow}>
@@ -563,14 +609,24 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.overlayScrim,
     justifyContent: 'flex-end',
+    alignItems: 'center',
   },
   modalCard: {
+    width: '100%',
+    maxWidth: 520,
     backgroundColor: COLORS.surfaceWhite,
     borderTopLeftRadius: RADIUS.xl,
     borderTopRightRadius: RADIUS.xl,
-    padding: SPACING.lg,
-    maxHeight: '72%',
+    padding: SPACING.xl,
+    maxHeight: '76%',
     ...ELEVATION.overlay,
+  },
+  txList: {
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.borderSage,
+    backgroundColor: COLORS.surfaceWhite,
+    overflow: 'hidden',
   },
   modalHeader: {
     flexDirection: 'row',

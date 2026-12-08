@@ -61,6 +61,12 @@ export function QuickQuotaModal({
   }, [initialAllocation, visible]);
 
   const numericValue = Number(digits.replace(/\D/g, '')) || 0;
+  const formattedDigits =
+    digits === ''
+      ? ''
+      : digits === '0'
+      ? '0'
+      : String(numericValue).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
   async function handleSave() {
     try {
@@ -82,6 +88,12 @@ export function QuickQuotaModal({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.backdrop}
       >
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Tutup ubah kuota"
+        />
         <View
           testID="quick-quota-modal"
           style={[
@@ -126,13 +138,13 @@ export function QuickQuotaModal({
           <View style={styles.inputWell}>
             <Text style={styles.inputPrefix}>Rp</Text>
             <TextInput
-              value={digits}
+              value={formattedDigits}
               onChangeText={(t) => {
                 setDigits(t.replace(/\D/g, ''));
                 setErrorMsg(null);
               }}
               keyboardType="number-pad"
-              placeholder="100000"
+              placeholder="100.000"
               placeholderTextColor={COLORS.inkSecondary}
               style={[styles.input, TABULAR_NUMS]}
               accessibilityLabel="Input kuota harian cepat"

@@ -459,4 +459,93 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
       pickSpy.mockRestore();
     }
   });
+
+  test('v1.2 Live Visual QA fixes: privacy masks TransactionRow, Indonesian chart dates, formatted quota input, and desktop wide layout polish', async () => {
+    const RN = jest.requireActual('react-native') as typeof import('react-native');
+    const db = createNodeSqliteExecutor(':memory:');
+    await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
+    const ledger = createBudgetLedger(db);
+    const fixedDay = new Date(2026, 11, 9, 13, 0, 0); // 9 Des 2026
+    await ledger.setBaseQuota(parseIdrAmount(150_000), fixedDay);
+    await ledger.recordManualTransaction(
+      {
+        amount: parseIdrAmount(45_000),
+        type: 'expense',
+        category: 'transport',
+        note: 'MRT & Ojol',
+      },
+      fixedDay
+    );
+    await ledger.updateSettings({ privacy_mask_enabled: true });
+
+    // 1. Privacy mask hides TransactionRow amounts on Home
+    const homeMobile = await render(
+      <LedgerProvider testDb={db}>
+        <HomeScreen nowOverride={fixedDay} />
+      </LedgerProvider>
+    );
+    await waitFor(() => expect(homeMobile.getByText('MRT & Ojol')).toBeTruthy());
+    expect(homeMobile.queryByText('-Rp45.000')).toBeNull();
+    expect(homeMobile.getByText('-Rp ••••••')).toBeTruthy();
+
+    // 2. Insights uses Indonesian short date ('9 Des') instead of US MM-DD ('12-09')
+    await ledger.updateSettings({ privacy_mask_enabled: false });
+    const insightsView = await render(
+      <LedgerProvider testDb={db}>
+        <InsightsScreen />
+      </LedgerProvider>
+    );
+    await waitFor(() =>
+      expect(insightsView.getByText(/Kategori Bocor Halus/)).toBeTruthy()
+    );
+    expect(insightsView.queryByText('12-09')).toBeNull();
+    expect(insightsView.getAllByText(/^\d{1,2} [A-Z][a-z]{2}$/).length).toBeGreaterThan(0);
+
+    // 3. Settings renders formatted '150.000' quota input + rollover sub-label
+    const settingsView = await render(
+      <LedgerProvider testDb={db}>
+        <SettingsScreen />
+      </LedgerProvider>
+    );
+    await waitFor(() =>
+      expect(
+        settingsView.getByText('Aturan Sisa Kuota Tengah Malam')
+      ).toBeTruthy()
+    );
+    expect(settingsView.getByDisplayValue('150.000')).toBeTruthy();
+
+    // 4. Desktop wide (1280x800): Home shows 'Kuota Hari Ini' (no duplicate brand) & Quick Add wraps all 5 categories + backdrop dismiss
+    const dimSpy = jest
+      .spyOn(RN, 'useWindowDimensions')
+      .mockReturnValue({ width: 1280, height: 800, scale: 1, fontScale: 1 });
+    try {
+      const homeWide = await render(
+        <LedgerProvider testDb={db}>
+          <HomeScreen nowOverride={fixedDay} />
+        </LedgerProvider>
+      );
+      await waitFor(() =>
+        expect(homeWide.getByText('Kuota Hari Ini')).toBeTruthy()
+      );
+      expect(homeWide.queryByText('Frugalcial')).toBeNull();
+
+      const onCloseWide = jest.fn();
+      const addWide = await render(
+        <LedgerProvider testDb={db}>
+          <AddTransactionScreen onSaved={onCloseWide} />
+        </LedgerProvider>
+      );
+      await waitFor(() =>
+        expect(addWide.getByTestId('category-scroll')).toBeTruthy()
+      );
+      expect(addWide.getByTestId('category-scroll').props.style).toMatchObject({
+        flexWrap: 'wrap',
+      });
+      expect(addWide.getByText('Lainnya')).toBeTruthy();
+      await fireEvent.press(addWide.getByTestId('add-tx-backdrop'));
+      expect(onCloseWide).toHaveBeenCalledTimes(1);
+    } finally {
+      dimSpy.mockRestore();
+    }
+  });
 });

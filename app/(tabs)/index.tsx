@@ -524,7 +524,7 @@ export default function HomeScreen({
       {activeQuotaBanner === 'low_20' ? (
         <View testID="quota-caution-banner" style={styles.cautionBanner}>
           <Text style={styles.cautionBannerText}>
-            {`Kuota menipis (<= 20%): sisa ${
+            {`Kuota menipis (≤ 20%): sisa ${
               settings.privacy_mask_enabled
                 ? 'Rp ••••••'
                 : formatIdr(snapshot.remaining)
@@ -699,6 +699,7 @@ export default function HomeScreen({
               transaction={tx}
               effectiveFontScale={effectiveScale}
               compactMode={settings.compact_mode}
+              privacyMasked={settings.privacy_mask_enabled}
               onPress={(item) =>
                 router.push({
                   pathname: '/add-transaction',
@@ -733,7 +734,7 @@ export default function HomeScreen({
                   { fontSize: scaledFont(20, effectiveScale) },
                 ]}
               >
-                Frugalcial
+                {isWide ? 'Kuota Hari Ini' : 'Frugalcial'}
               </Text>
               <Text
                 style={[
@@ -1117,7 +1118,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderSage,
     borderWidth: 1,
     borderRadius: RADIUS.lg,
-    padding: SPACING.xl,
+    padding: SPACING.lg,
     alignItems: 'center',
     gap: SPACING.sm,
   },

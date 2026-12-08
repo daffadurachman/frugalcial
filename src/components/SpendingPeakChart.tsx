@@ -155,6 +155,7 @@ export function SpendingPeakChart({
           </View>
           <Switch
             testID="peak-reminder-switch"
+            accessibilityLabel="Ingatkan 30 menit sebelum jam rawan boros"
             value={peakReminderEnabled}
             onValueChange={onTogglePeakReminder}
             trackColor={{

@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import type { FontScaleMode, RolloverPolicy } from '../../src/domain/types';
 import { toLocalDate } from '../../src/domain/dates';
 import { formatIdr, parseIdrAmount } from '../../src/domain/idr';
@@ -179,6 +180,13 @@ export default function SettingsScreen() {
   }
 
   const effectiveScale = computeEffectiveFontScale(osScale, settings.font_scale);
+  const quotaDraftNum = Number(quotaDraft.replace(/\D/g, '')) || 0;
+  const formattedQuotaDraft =
+    quotaDraft === ''
+      ? ''
+      : quotaDraft === '0'
+      ? '0'
+      : String(quotaDraftNum).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
   async function handleSaveQuota() {
     const val = Number(quotaDraft.replace(/\D/g, ''));
@@ -412,12 +420,18 @@ export default function SettingsScreen() {
           >
             Kuota & Rollover
           </Text>
-          <TextInput
-            value={quotaDraft}
-            onChangeText={(t) => setQuotaDraft(t.replace(/\D/g, ''))}
-            keyboardType="number-pad"
-            style={[styles.input, TABULAR_NUMS]}
-          />
+          <View style={styles.inputWell}>
+            <Text style={styles.inputPrefix}>Rp</Text>
+            <TextInput
+              value={formattedQuotaDraft}
+              onChangeText={(t) => setQuotaDraft(t.replace(/\D/g, ''))}
+              keyboardType="number-pad"
+              placeholder="100.000"
+              placeholderTextColor={COLORS.inkSecondary}
+              style={[styles.quotaInput, TABULAR_NUMS]}
+              accessibilityLabel="Kuota harian dasar IDR"
+            />
+          </View>
           <Pressable
             onPress={() => void handleSaveQuota()}
             style={styles.primaryBtn}
@@ -426,6 +440,9 @@ export default function SettingsScreen() {
             <Text style={styles.primaryBtnText}>Simpan Kuota Dasar</Text>
           </Pressable>
 
+          <Text style={styles.sectionSubLabel}>
+            Aturan Sisa Kuota Tengah Malam
+          </Text>
           <View style={styles.row}>
             {ROLLOVER_OPTIONS.map(({ mode, label }) => {
               const active = settings.rollover_mode === mode;
@@ -498,6 +515,7 @@ export default function SettingsScreen() {
             </Text>
             <Switch
               testID="auto-deduct-switch"
+              accessibilityLabel="Potong kuota otomatis dari notifikasi terverifikasi"
               value={settings.auto_log_high_confidence}
               onValueChange={(v) =>
                 void updateSettings({ auto_log_high_confidence: v })
@@ -519,6 +537,7 @@ export default function SettingsScreen() {
               Simpan teks asli notifikasi lokal
             </Text>
             <Switch
+              accessibilityLabel="Simpan teks asli notifikasi lokal"
               value={settings.store_raw_payload}
               onValueChange={(v) =>
                 void updateSettings({ store_raw_payload: v })
@@ -540,6 +559,7 @@ export default function SettingsScreen() {
               Peringatan batas 20% & Overbudget
             </Text>
             <Switch
+              accessibilityLabel="Peringatan batas 20% dan Overbudget"
               value={settings.alerts_enabled}
               onValueChange={(v) => void updateSettings({ alerts_enabled: v })}
               trackColor={{
@@ -619,6 +639,7 @@ export default function SettingsScreen() {
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>Mode Ringkas</Text>
             <Switch
+              accessibilityLabel="Mode Ringkas"
               value={settings.compact_mode}
               onValueChange={(v) => void updateSettings({ compact_mode: v })}
               trackColor={{
@@ -698,6 +719,11 @@ export default function SettingsScreen() {
             <Text style={styles.secondaryBtnText}>
               Sinkronisasi Cloud Lanjutan (Eksperimental)
             </Text>
+            {showAdvancedCloud ? (
+              <ChevronUp size={16} strokeWidth={2} color={COLORS.pineDeep} />
+            ) : (
+              <ChevronDown size={16} strokeWidth={2} color={COLORS.pineDeep} />
+            )}
           </Pressable>
 
           {showAdvancedCloud ? (
@@ -815,6 +841,35 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.headingBold,
     color: COLORS.pineDeep,
   },
+  inputWell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    borderWidth: 1,
+    borderColor: COLORS.borderSage,
+    borderRadius: RADIUS.md,
+    minHeight: Math.max(48, MIN_TOUCH_TARGET),
+    paddingHorizontal: SPACING.md,
+    backgroundColor: COLORS.sageCanvas,
+  },
+  inputPrefix: {
+    fontFamily: FONTS.bodySemiBold,
+    fontSize: 15,
+    color: COLORS.inkSecondary,
+  },
+  quotaInput: {
+    flex: 1,
+    minHeight: Math.max(48, MIN_TOUCH_TARGET),
+    color: COLORS.pineDeep,
+    fontFamily: FONTS.bodyBold,
+    fontSize: 17,
+  },
+  sectionSubLabel: {
+    fontFamily: FONTS.headingSemiBold,
+    color: COLORS.inkSecondary,
+    fontSize: 12,
+    marginTop: SPACING.xs,
+  },
   input: {
     borderWidth: 1,
     borderColor: COLORS.borderSage,
@@ -832,7 +887,7 @@ const styles = StyleSheet.create({
   },
   pill: {
     flexGrow: 1,
-    minWidth: 96,
+    minWidth: 76,
     minHeight: MIN_TOUCH_TARGET,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
@@ -888,14 +943,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderSage,
     backgroundColor: COLORS.surfaceMuted,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: SPACING.xs,
     paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
   },
   secondaryBtnText: {
     fontFamily: FONTS.headingSemiBold,
     color: COLORS.pineDeep,
     fontSize: 13,
+    textAlign: 'center',
+    flexShrink: 1,
   },
   muted: {
     fontFamily: FONTS.bodyRegular,

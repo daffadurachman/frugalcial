@@ -49,6 +49,12 @@ export function DaySummarySheet({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Tutup ringkasan tanggal"
+        />
         <View
           testID="day-summary-sheet"
           style={[
@@ -128,6 +134,7 @@ export function DaySummarySheet({
                     transaction={tx}
                     effectiveFontScale={fontScale}
                     compactMode={compactMode}
+                    privacyMasked={privacyMasked}
                     onPress={(item) => {
                       onClose();
                       onSelectTransaction(item);

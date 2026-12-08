@@ -73,9 +73,11 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     backgroundColor: COLORS.sageCanvas,
+    overflow: 'hidden',
   },
   contentPane: {
     flex: 1,
     backgroundColor: COLORS.sageCanvas,
+    overflow: 'hidden',
   },
 });

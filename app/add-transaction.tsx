@@ -284,6 +284,15 @@ export default function AddTransactionScreen({
         },
       ]}
     >
+      {isWide ? (
+        <Pressable
+          testID="add-tx-backdrop"
+          style={StyleSheet.absoluteFill}
+          onPress={closeScreen}
+          accessibilityRole="button"
+          accessibilityLabel="Tutup latar catat transaksi"
+        />
+      ) : null}
       <View
         testID="add-tx-sheet"
         style={[
@@ -376,44 +385,78 @@ export default function AddTransactionScreen({
             fontScale={effectiveScale}
             quotaSnapshot={targetId ? null : snapshot}
             txType={txType}
+            bleedHorizontal={!isWide}
           />
 
-          <ScrollView
-            testID="category-scroll"
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.horizontalScroll}
-            contentContainerStyle={styles.categoryScroll}
-          >
-            {CATEGORY_LIST.map((cat) => {
-              const active = category === cat.id;
-              return (
-                <Pressable
-                  key={cat.id}
-                  disabled={pastDayDeleted}
-                  onPress={() => setCategory(cat.id)}
-                  style={[styles.catChip, active && styles.catChipActive]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                >
-                  <CategoryIcon
-                    category={cat.id}
-                    size={16}
-                    color={active ? COLORS.inkOnDark : COLORS.pineDeep}
-                  />
-                  <Text
-                    style={[
-                      styles.catText,
-                      active && styles.catTextActive,
-                      { fontSize: scaledFont(13, effectiveScale) },
-                    ]}
+          {isWide ? (
+            <View testID="category-scroll" style={styles.categoryWrapWide}>
+              {CATEGORY_LIST.map((cat) => {
+                const active = category === cat.id;
+                return (
+                  <Pressable
+                    key={cat.id}
+                    disabled={pastDayDeleted}
+                    onPress={() => setCategory(cat.id)}
+                    style={[styles.catChip, active && styles.catChipActive]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
                   >
-                    {cat.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+                    <CategoryIcon
+                      category={cat.id}
+                      size={16}
+                      color={active ? COLORS.inkOnDark : COLORS.pineDeep}
+                    />
+                    <Text
+                      style={[
+                        styles.catText,
+                        active && styles.catTextActive,
+                        { fontSize: scaledFont(13, effectiveScale) },
+                      ]}
+                    >
+                      {cat.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : (
+            <ScrollView
+              testID="category-scroll"
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.horizontalScrollBleed}
+              contentContainerStyle={styles.categoryScrollBleed}
+            >
+              {CATEGORY_LIST.map((cat) => {
+                const active = category === cat.id;
+                return (
+                  <Pressable
+                    key={cat.id}
+                    disabled={pastDayDeleted}
+                    onPress={() => setCategory(cat.id)}
+                    style={[styles.catChip, active && styles.catChipActive]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <CategoryIcon
+                      category={cat.id}
+                      size={16}
+                      color={active ? COLORS.inkOnDark : COLORS.pineDeep}
+                    />
+                    <Text
+                      style={[
+                        styles.catText,
+                        active && styles.catTextActive,
+                        { fontSize: scaledFont(13, effectiveScale) },
+                      ]}
+                    >
+                      {cat.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          )}
 
           <View style={styles.noteWrap}>
             <Pencil size={15} strokeWidth={1.9} color={COLORS.inkSecondary} />
@@ -489,6 +532,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
   },
   pageWide: {
+    backgroundColor: COLORS.overlayScrim,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: SPACING.xxl,
@@ -507,7 +551,7 @@ const styles = StyleSheet.create({
     flexBasis: 'auto',
     maxWidth: 440,
     maxHeight: '92%',
-    backgroundColor: COLORS.sageCanvas,
+    backgroundColor: COLORS.surfaceWhite,
     borderRadius: RADIUS.xl,
     borderWidth: 1,
     borderColor: COLORS.borderSage,
@@ -589,20 +633,30 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     width: '100%',
   },
-  horizontalScroll: {
-    width: '100%',
+  horizontalScrollBleed: {
+    width: 'auto',
     alignSelf: 'stretch',
+    marginHorizontal: -SPACING.lg,
   },
   middleBody: {
     gap: SPACING.md,
     alignItems: 'center',
     paddingBottom: SPACING.sm,
   },
-  categoryScroll: {
+  categoryScrollBleed: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    paddingHorizontal: SPACING.xs,
+    paddingHorizontal: SPACING.lg,
+  },
+  categoryWrapWide: {
+    width: '100%',
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
   },
   catChip: {
     minHeight: MIN_TOUCH_TARGET,
