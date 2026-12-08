@@ -5,8 +5,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
-  type SwitchProps,
   Text,
   TextInput,
   useWindowDimensions,
@@ -14,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
+import { BotanicalSwitch } from '../../src/components/BotanicalSwitch';
 import type { FontScaleMode, RolloverPolicy } from '../../src/domain/types';
 import { toLocalDate } from '../../src/domain/dates';
 import { formatIdr, parseIdrAmount } from '../../src/domain/idr';
@@ -49,9 +48,6 @@ const SAWERIA_URL = 'https://saweria.co/frugalcial';
 const KOFI_URL = 'https://ko-fi.com/frugalcial';
 const GITHUB_ISSUES_URL = 'https://github.com/frugalcial/frugalcial/issues/new';
 const OAUTH_STATE_STORAGE_KEY = 'frugalcial_oauth_state';
-const WEB_ACTIVE_THUMB_PROP = {
-  activeThumbColor: COLORS.pineDeep,
-} as Partial<SwitchProps>;
 
 const ROLLOVER_OPTIONS: readonly {
   readonly mode: RolloverPolicy;
@@ -513,63 +509,35 @@ export default function SettingsScreen() {
             <Text style={styles.switchLabel}>
               Potong kuota otomatis dari notifikasi terverifikasi
             </Text>
-            <Switch
+            <BotanicalSwitch
               testID="auto-deduct-switch"
               accessibilityLabel="Potong kuota otomatis dari notifikasi terverifikasi"
               value={settings.auto_log_high_confidence}
               onValueChange={(v) =>
                 void updateSettings({ auto_log_high_confidence: v })
               }
-              trackColor={{
-                false: COLORS.borderSage,
-                true: COLORS.matchaBright,
-              }}
-              thumbColor={
-                settings.auto_log_high_confidence
-                  ? COLORS.pineDeep
-                  : COLORS.surfaceWhite
-              }
-              {...WEB_ACTIVE_THUMB_PROP}
             />
           </View>
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>
               Simpan teks asli notifikasi lokal
             </Text>
-            <Switch
+            <BotanicalSwitch
               accessibilityLabel="Simpan teks asli notifikasi lokal"
               value={settings.store_raw_payload}
               onValueChange={(v) =>
                 void updateSettings({ store_raw_payload: v })
               }
-              trackColor={{
-                false: COLORS.borderSage,
-                true: COLORS.matchaBright,
-              }}
-              thumbColor={
-                settings.store_raw_payload
-                  ? COLORS.pineDeep
-                  : COLORS.surfaceWhite
-              }
-              {...WEB_ACTIVE_THUMB_PROP}
             />
           </View>
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>
               Peringatan batas 20% & Overbudget
             </Text>
-            <Switch
+            <BotanicalSwitch
               accessibilityLabel="Peringatan batas 20% dan Overbudget"
               value={settings.alerts_enabled}
               onValueChange={(v) => void updateSettings({ alerts_enabled: v })}
-              trackColor={{
-                false: COLORS.borderSage,
-                true: COLORS.matchaBright,
-              }}
-              thumbColor={
-                settings.alerts_enabled ? COLORS.pineDeep : COLORS.surfaceWhite
-              }
-              {...WEB_ACTIVE_THUMB_PROP}
             />
           </View>
           <Pressable
@@ -638,18 +606,10 @@ export default function SettingsScreen() {
           </View>
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>Mode Ringkas</Text>
-            <Switch
+            <BotanicalSwitch
               accessibilityLabel="Mode Ringkas"
               value={settings.compact_mode}
               onValueChange={(v) => void updateSettings({ compact_mode: v })}
-              trackColor={{
-                false: COLORS.borderSage,
-                true: COLORS.matchaBright,
-              }}
-              thumbColor={
-                settings.compact_mode ? COLORS.pineDeep : COLORS.surfaceWhite
-              }
-              {...WEB_ACTIVE_THUMB_PROP}
             />
           </View>
         </View>

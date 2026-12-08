@@ -246,7 +246,9 @@ class MainApplication : Application() {
       path.join(kotlinDir, 'res/layout/frugalcial_pocket_widget.xml'),
       'utf8'
     );
-    expect(widgetLayout).toContain('#12271D');
+    expect(widgetLayout).toContain('#0B1D06');
+    expect(widgetLayout).toContain('#7CD644');
+    expect(widgetLayout).toContain('#133009');
     expect(widgetLayout).toContain('#E6A82E');
     expect(widgetLayout).toContain('#E06D3B');
     expect(widgetLayout).toContain('#D64545');

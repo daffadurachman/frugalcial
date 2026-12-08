@@ -24,7 +24,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="Aman • 100%"
-            android:textColor="#A8DF7A"
+            android:textColor="#7CD644"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -50,8 +50,8 @@
             android:indeterminate="false"
             android:max="100"
             android:progress="100"
-            android:progressBackgroundTint="#1B3528"
-            android:progressTint="#A8DF7A"
+            android:progressBackgroundTint="#133009"
+            android:progressTint="#7CD644"
             android:visibility="visible" />
 
         <ProgressBar
@@ -63,7 +63,7 @@
             android:indeterminate="false"
             android:max="100"
             android:progress="50"
-            android:progressBackgroundTint="#1B3528"
+            android:progressBackgroundTint="#133009"
             android:progressTint="#E6A82E"
             android:visibility="gone" />
 
@@ -76,7 +76,7 @@
             android:indeterminate="false"
             android:max="100"
             android:progress="15"
-            android:progressBackgroundTint="#1B3528"
+            android:progressBackgroundTint="#133009"
             android:progressTint="#E06D3B"
             android:visibility="gone" />
 
@@ -89,7 +89,7 @@
             android:indeterminate="false"
             android:max="100"
             android:progress="20"
-            android:progressBackgroundTint="#1B3528"
+            android:progressBackgroundTint="#133009"
             android:progressTint="#D64545"
             android:visibility="gone" />
     </LinearLayout>
@@ -103,7 +103,7 @@
         android:contentDescription="Catat pengeluaran cepat"
         android:gravity="center"
         android:text="+"
-        android:textColor="#12271D"
+        android:textColor="#0B1D06"
         android:textSize="22sp"
         android:textStyle="bold" />
 </LinearLayout>

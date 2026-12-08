@@ -97,6 +97,13 @@ describe('Accessibility scaling & core Botanical components', () => {
 
     await fireEvent.press(baseView.getByTestId('privacy-toggle-btn'));
     expect(onTogglePrivacy).toHaveBeenCalledTimes(1);
+    const privacyBtnStyle = Array.isArray(
+      baseView.getByTestId('privacy-toggle-btn').props.style
+    )
+      ? Object.assign({}, ...baseView.getByTestId('privacy-toggle-btn').props.style)
+      : baseView.getByTestId('privacy-toggle-btn').props.style;
+    expect(privacyBtnStyle.width).toBeGreaterThanOrEqual(44);
+    expect(privacyBtnStyle.height).toBeGreaterThanOrEqual(44);
 
     await fireEvent.press(baseView.getByText('Pengeluaran'));
     expect(onPressExpense).toHaveBeenCalledTimes(1);
@@ -156,7 +163,7 @@ describe('Accessibility scaling & core Botanical components', () => {
     const styleFlat = Array.isArray(todayPill.props.style)
       ? Object.assign({}, ...todayPill.props.style)
       : todayPill.props.style;
-    expect(styleFlat.backgroundColor).toBe('#B5E68B');
+    expect(styleFlat.backgroundColor).toBe('#A0DF74');
 
     await fireEvent.press(view.getByTestId('date-pill-2026-11-30'));
     expect(onSelectDate).toHaveBeenCalledWith(items[2]);

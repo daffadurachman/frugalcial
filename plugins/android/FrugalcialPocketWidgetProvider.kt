@@ -93,7 +93,7 @@ class FrugalcialPocketWidgetProvider : AppWidgetProvider() {
                 "depleted" -> "Overbudget" to "#D64545"
                 "critical" -> "Hampir Habis" to "#E06D3B"
                 "caution" -> "Waspada" to "#E6A82E"
-                else -> "Aman" to "#A8DF7A"
+                else -> "Aman" to "#7CD644"
             }
 
             val headerText = if (snap.band == "depleted") {

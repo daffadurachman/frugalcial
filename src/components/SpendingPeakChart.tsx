@@ -1,21 +1,11 @@
 import React from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Switch,
-  type SwitchProps,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BellRing } from 'lucide-react-native';
 import { formatIdr } from '../domain/idr';
 import { MIN_PRE_PEAK_REMINDER_DAYS } from '../native/androidBridge';
 import { MIN_TOUCH_TARGET, scaledFont } from '../ui/accessibility';
 import { COLORS, FONTS, RADIUS, SPACING, TABULAR_NUMS } from '../ui/theme';
-
-const WEB_ACTIVE_THUMB_PROP = {
-  activeThumbColor: COLORS.pineDeep,
-} as Partial<SwitchProps>;
+import { BotanicalSwitch } from './BotanicalSwitch';
 
 export interface ChartBarDatum {
   readonly key: string;
@@ -107,7 +97,7 @@ export function SpendingPeakChart({
                       width: `${widthPct}%`,
                       backgroundColor: bar.isPeak
                         ? COLORS.pineDeep
-                        : COLORS.matchaPill,
+                        : COLORS.secondary,
                     },
                   ]}
                 />
@@ -153,19 +143,11 @@ export function SpendingPeakChart({
               ) : null}
             </View>
           </View>
-          <Switch
+          <BotanicalSwitch
             testID="peak-reminder-switch"
             accessibilityLabel="Ingatkan 30 menit sebelum jam rawan boros"
             value={peakReminderEnabled}
             onValueChange={onTogglePeakReminder}
-            trackColor={{
-              false: COLORS.borderSage,
-              true: COLORS.matchaBright,
-            }}
-            thumbColor={
-              peakReminderEnabled ? COLORS.pineDeep : COLORS.surfaceWhite
-            }
-            {...WEB_ACTIVE_THUMB_PROP}
           />
         </View>
       ) : null}

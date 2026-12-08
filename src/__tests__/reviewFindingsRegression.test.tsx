@@ -303,9 +303,16 @@ describe('Final review Critical & Important findings regression suite', () => {
       path.join(ROOT, 'src/components/SpendingPeakChart.tsx'),
       'utf8'
     );
-    const lastImportIdx = chartSrc.lastIndexOf('\nimport ');
-    const thumbConstIdx = chartSrc.indexOf('const WEB_ACTIVE_THUMB_PROP');
-    expect(thumbConstIdx).toBeGreaterThan(lastImportIdx);
+    const switchSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/BotanicalSwitch.tsx'),
+      'utf8'
+    );
+    const lastChartImportIdx = chartSrc.lastIndexOf('\nimport ');
+    const firstChartConstIdx = chartSrc.indexOf('\nexport ');
+    expect(firstChartConstIdx).toBeGreaterThan(lastChartImportIdx);
+    const lastSwitchImportIdx = switchSrc.lastIndexOf('\nimport ');
+    const thumbConstIdx = switchSrc.indexOf('const WEB_ACTIVE_THUMB_PROP');
+    expect(thumbConstIdx).toBeGreaterThan(lastSwitchImportIdx);
 
     const emptyChart = await render(
       <SpendingPeakChart
@@ -623,6 +630,11 @@ describe('Final review Critical & Important findings regression suite', () => {
     for (const sw of settingsSwitches) {
       expect(sw.props.activeThumbColor).toBe(COLORS.pineDeep);
     }
+    const autoDeductHit = flattenStyle(
+      settingsView.getByTestId('auto-deduct-switch-hit-area').props.style
+    );
+    expect(autoDeductHit.minWidth).toBeGreaterThanOrEqual(44);
+    expect(autoDeductHit.minHeight).toBeGreaterThanOrEqual(44);
 
     const chartView = await render(
       <SpendingPeakChart
@@ -636,6 +648,11 @@ describe('Final review Critical & Important findings regression suite', () => {
     );
     const chartSwitch = chartView.getByTestId('peak-reminder-switch');
     expect(chartSwitch.props.activeThumbColor).toBe(COLORS.pineDeep);
+    const chartHit = flattenStyle(
+      chartView.getByTestId('peak-reminder-switch-hit-area').props.style
+    );
+    expect(chartHit.minWidth).toBeGreaterThanOrEqual(44);
+    expect(chartHit.minHeight).toBeGreaterThanOrEqual(44);
   });
 
   test('Bugfix #3a: evaluateQuotaAlertLatch & LedgerProvider.updateTransaction evaluate thresholds and respect past-day & alerts_enabled guards', async () => {

@@ -106,7 +106,9 @@ export function CategoryLeakCard({
                           width: `${fillWidth}%`,
                           backgroundColor: isTop
                             ? COLORS.pineDeep
-                            : COLORS.matchaPill,
+                            : idx === 1
+                            ? COLORS.secondary
+                            : COLORS.accent,
                         },
                       ]}
                     />

@@ -29,31 +29,51 @@ export const FONTS = {
   bodyBold: 'Inter_700Bold',
 } as const;
 
-export const COLORS = {
-  // Primary Botanical Forest & Matcha palette
-  pineDeep: '#12271D',
-  pineSurface: '#1B3528',
-  matchaBright: '#A8DF7A',
-  matchaPill: '#B5E68B',
-  matchaEdge: '#93CE66',
-  matchaSoft: '#E4F4D6',
+/** Monochromatic Forest Pulse green tonal scale (50-950) anchored on #7CD644. */
+export const FOREST_PULSE_SCALE = {
+  50: '#F3FAEE',
+  100: '#E3F5D6',
+  200: '#C5EAAB',
+  300: '#A0DF74',
+  400: '#8DDA5A',
+  500: '#7CD644',
+  600: '#58AE29',
+  700: '#397E18',
+  800: '#214F0E',
+  900: '#133009',
+  950: '#0B1D06',
+} as const;
 
-  // Neutral surfaces & ink
-  sageCanvas: '#EDF3E8',
+export const COLORS = {
+  // Forest Pulse core roles & 50-950 scale aliases
+  primary: FOREST_PULSE_SCALE[500],
+  secondary: '#3FA35C',
+  accent: '#AEB552',
+  neutral: '#777F74',
+
+  pineDeep: FOREST_PULSE_SCALE[950],
+  pineSurface: FOREST_PULSE_SCALE[900],
+  matchaBright: FOREST_PULSE_SCALE[500],
+  matchaPill: FOREST_PULSE_SCALE[300],
+  matchaEdge: FOREST_PULSE_SCALE[200],
+  matchaSoft: FOREST_PULSE_SCALE[100],
+
+  // Neutral surfaces & WCAG AA ink
+  sageCanvas: FOREST_PULSE_SCALE[50],
   surfaceWhite: '#FFFFFF',
-  surfaceMuted: '#E4ECDE',
-  borderSage: '#D7E2CF',
-  inkPrimary: '#12271D',
-  inkSecondary: '#4E6155',
+  surfaceMuted: '#E7F0E2',
+  borderSage: '#D6E4CF',
+  inkPrimary: FOREST_PULSE_SCALE[950],
+  inkSecondary: '#4F5A4B',
   inkOnDark: '#FFFFFF',
-  inkOnDarkMuted: '#B7C8BE',
+  inkOnDarkMuted: '#B8CBB2',
   insetDashedOnDark: 'rgba(255, 255, 255, 0.20)',
-  overlayScrim: 'rgba(18, 39, 29, 0.35)',
+  overlayScrim: 'rgba(11, 29, 6, 0.35)',
 
   // Semantic quota states (WCAG AA >= 4.5:1)
-  stateNormalBar: '#A8DF7A',
-  stateNormalBg: '#E4F4D6',
-  stateNormalText: '#164223',
+  stateNormalBar: FOREST_PULSE_SCALE[500],
+  stateNormalBg: FOREST_PULSE_SCALE[100],
+  stateNormalText: FOREST_PULSE_SCALE[800],
   stateCautionBar: '#E6A82E',
   stateCautionBg: '#FDF1D6',
   stateCautionText: '#6E4600',
@@ -64,25 +84,24 @@ export const COLORS = {
   stateDepletedBg: '#FDE4E4',
   stateDepletedText: '#7F1D1D',
 
-  // Spending pulse 4-step botanical ramp
-  pulse0: '#EFF2EE',
-  pulse1: '#8AB874',
-  pulse2: '#4C7A47',
-  pulse3: '#264C34',
-  pulse4: '#12271D',
+  // Spending pulse 4-step Forest Pulse ramp
+  pulse0: '#EEF3EB',
+  pulse1: FOREST_PULSE_SCALE[500],
+  pulse2: '#3FA35C',
+  pulse3: FOREST_PULSE_SCALE[800],
+  pulse4: FOREST_PULSE_SCALE[950],
 
-  // Transitional semantic aliases mapped strictly to Botanical tokens
-  bgCanvas: '#EDF3E8',
+  // Transitional semantic aliases mapped strictly to Forest Pulse tokens
+  bgCanvas: FOREST_PULSE_SCALE[50],
   bgSurface: '#FFFFFF',
-  bgSubtle: '#E4ECDE',
-  borderHairline: '#D7E2CF',
-  textPrimary: '#12271D',
-  textSecondary: '#4E6155',
-  textMuted: '#4E6155',
-  accent: '#12271D',
+  bgSubtle: '#E7F0E2',
+  borderHairline: '#D6E4CF',
+  textPrimary: FOREST_PULSE_SCALE[950],
+  textSecondary: '#4F5A4B',
+  textMuted: '#4F5A4B',
   accentText: '#FFFFFF',
-  accentSurface: '#E4F4D6',
-  barTrack: '#E4ECDE',
+  accentSurface: FOREST_PULSE_SCALE[100],
+  barTrack: '#E7F0E2',
 } as const;
 
 export const PULSE_RAMP = [
@@ -134,7 +153,7 @@ export const ELEVATION: {
 } = {
   floating: Platform.select<ViewStyle>({
     web: {
-      boxShadow: '0 6px 20px rgba(18, 39, 29, 0.10)',
+      boxShadow: '0 6px 20px rgba(11, 29, 6, 0.10)',
     } as ViewStyle,
     default: {
       shadowColor: COLORS.pineDeep,
@@ -146,7 +165,7 @@ export const ELEVATION: {
   }),
   overlay: Platform.select<ViewStyle>({
     web: {
-      boxShadow: '0 12px 32px rgba(18, 39, 29, 0.16)',
+      boxShadow: '0 12px 32px rgba(11, 29, 6, 0.16)',
     } as ViewStyle,
     default: {
       shadowColor: COLORS.pineDeep,
