@@ -29,7 +29,7 @@ class FrugalcialNotificationActionReceiver : BroadcastReceiver() {
                     )
                 }
                 if (confirmedValue == 1) {
-                    FrugalcialPocketWidgetProvider.requestUpdateAll(appContext)
+                    FrugalcialPocketWidgetProvider.updateAllNow(appContext)
                     if (result.triggeredAlert != null) {
                         FrugalcialNotificationListenerService.postQuotaAlert(
                             context = appContext,

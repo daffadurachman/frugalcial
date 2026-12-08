@@ -191,6 +191,7 @@ class MainApplication : Application() {
     expect(dbHelper).not.toContain('put("category", "jajan")');
     expect(dbHelper).toContain('put("category", safeCategory)');
     expect(dbHelper).toContain('readTodayWidgetSnapshot');
+    expect(dbHelper).toContain('(!hasTodayRow || todayCarryover == 0L) && settings.rolloverMode == "accumulate"');
     expect(dbHelper).toContain('readPrePeakSummary');
     expect(dbHelper).toContain('privacy_mask_enabled');
 
@@ -199,7 +200,7 @@ class MainApplication : Application() {
       'utf8'
     );
     expect(receiver).toContain('.use {');
-    expect(receiver).toContain('FrugalcialPocketWidgetProvider.requestUpdateAll');
+    expect(receiver).toContain('FrugalcialPocketWidgetProvider.updateAllNow');
 
     const listener = fs.readFileSync(
       path.join(kotlinDir, 'FrugalcialNotificationListenerService.kt'),
@@ -227,20 +228,36 @@ class MainApplication : Application() {
     expect(reminderSrc).toContain('distinctExpenseDays >= 5');
     expect(reminderSrc).toContain('ACTION_BOOT_COMPLETED');
     expect(reminderSrc).toContain('ACTION_WIDGET_MIDNIGHT_REFRESH');
+    expect(reminderSrc).toContain('FrugalcialPocketWidgetProvider.updateAllNow');
 
     const widgetSrc = fs.readFileSync(
       path.join(kotlinDir, 'FrugalcialPocketWidgetProvider.kt'),
       'utf8'
     );
+    expect(widgetSrc).toContain('fun updateAllNow');
     expect(widgetSrc).toContain('Rp ••••••');
     expect(widgetSrc).toContain('frugalcial://add-transaction?type=expense');
     expect(widgetSrc).toContain('readTodayWidgetSnapshot');
+    expect(widgetSrc).toContain('widget_progress_caution');
+    expect(widgetSrc).toContain('widget_progress_critical');
+    expect(widgetSrc).toContain('widget_progress_depleted');
 
     const widgetLayout = fs.readFileSync(
       path.join(kotlinDir, 'res/layout/frugalcial_pocket_widget.xml'),
       'utf8'
     );
     expect(widgetLayout).toContain('#12271D');
+    expect(widgetLayout).toContain('#E6A82E');
+    expect(widgetLayout).toContain('#E06D3B');
+    expect(widgetLayout).toContain('#D64545');
+    expect(widgetLayout).toContain('android:layout_width="48dp"');
+    expect(widgetLayout).toContain('android:layout_height="48dp"');
+
+    const widgetInfo = fs.readFileSync(
+      path.join(kotlinDir, 'res/xml/frugalcial_pocket_widget_info.xml'),
+      'utf8'
+    );
+    expect(widgetInfo).toContain('android:minHeight="64dp"');
 
     const moduleSrc = fs.readFileSync(
       path.join(kotlinDir, 'FrugalcialNotificationModule.kt'),

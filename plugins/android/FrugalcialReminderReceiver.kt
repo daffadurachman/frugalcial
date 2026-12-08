@@ -35,14 +35,14 @@ class FrugalcialReminderReceiver : BroadcastReceiver() {
                     }
 
                     ACTION_WIDGET_MIDNIGHT_REFRESH -> {
-                        FrugalcialPocketWidgetProvider.requestUpdateAll(appContext)
+                        FrugalcialPocketWidgetProvider.updateAllNow(appContext)
                         scheduleMidnightWidgetRefresh(appContext)
                     }
 
                     Intent.ACTION_BOOT_COMPLETED,
                     Intent.ACTION_TIMEZONE_CHANGED,
                     Intent.ACTION_DATE_CHANGED -> {
-                        FrugalcialPocketWidgetProvider.requestUpdateAll(appContext)
+                        FrugalcialPocketWidgetProvider.updateAllNow(appContext)
                         scheduleMidnightWidgetRefresh(appContext)
                         val summary = FrugalcialDbHelper(appContext).use { it.readPrePeakSummary() }
                         val peakHour = summary.peakHour

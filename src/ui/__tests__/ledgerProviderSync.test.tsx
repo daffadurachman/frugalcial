@@ -153,4 +153,63 @@ describe('LedgerProvider selective UI updates & native Android alert/widget/remi
       NativeModules.FrugalcialNotificationModule = origMod;
     }
   });
+
+  test('uses canonical 30-day peak hour for pre-peak scheduling even when 7-day window has zero expenses', async () => {
+    const db = createNodeSqliteExecutor(':memory:');
+    await migrateDatabase(db, { enableWal: false, seedDefaultRules: false });
+    const seedLedger = createBudgetLedger(db);
+
+    // Seed 5 distinct expense days 10..14 days ago at hour 21:00 (outside 7d window, inside 30d window)
+    for (let d = 14; d >= 10; d -= 1) {
+      const past = new Date(Date.now() - d * 86_400_000);
+      past.setHours(21, 15, 0, 0);
+      await seedLedger.setBaseQuota(parseIdrAmount(100_000), past);
+      await seedLedger.recordManualTransaction(
+        { amount: parseIdrAmount(50_000), type: 'expense', category: 'jajan' },
+        past
+      );
+    }
+
+    const origOS = Platform.OS;
+    const origMod = NativeModules.FrugalcialNotificationModule;
+    const scheduleMock = jest.fn<(_h: number) => Promise<boolean>>(async () => true);
+    const cancelMock = jest.fn<() => Promise<boolean>>(async () => true);
+
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    NativeModules.FrugalcialNotificationModule = {
+      schedulePrePeakReminder: scheduleMock,
+      cancelPrePeakReminder: cancelMock,
+      refreshPocketWidget: jest.fn<() => Promise<boolean>>(async () => true),
+    };
+
+    let ctx: LedgerContextValue | null = null;
+    function Harness() {
+      ctx = useLedger();
+      return null;
+    }
+
+    try {
+      await render(
+        <LedgerProvider testDb={db}>
+          <Harness />
+        </LedgerProvider>
+      );
+      await waitFor(() => expect(ctx?.isReady).toBe(true));
+      expect(ctx!.insights?.peakHour).toBeNull();
+      expect(ctx!.insights?.distinctExpenseDays).toBe(5);
+
+      scheduleMock.mockClear();
+      cancelMock.mockClear();
+
+      await act(async () => {
+        await ctx!.updateSettings({ peak_reminder_enabled: true });
+      });
+
+      expect(scheduleMock).toHaveBeenCalledWith(21);
+      expect(cancelMock).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: origOS, configurable: true });
+      NativeModules.FrugalcialNotificationModule = origMod;
+    }
+  });
 });

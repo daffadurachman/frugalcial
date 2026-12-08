@@ -122,6 +122,7 @@ export interface InsightsSummary {
   readonly hourlyBuckets: readonly HourlySpendBucket[];
   readonly categoryBuckets: readonly CategorySpendBucket[];
   readonly distinctExpenseDays: number;
+  readonly canonicalPrePeakHour: LocalHour | null;
   readonly peakDay: DailySpendBucket | null;
   readonly peakHour: HourlySpendBucket | null;
 }
@@ -1214,8 +1215,9 @@ export function createBudgetLedger(
     ): Promise<InsightsSummary> {
       const today = toLocalDate(now);
       const startDate = addDaysLocalDate(today, -(days - 1));
+      const start30 = addDaysLocalDate(today, -29);
 
-      const [dayRows, hourRows, categoryRows, distinctDaysRow] =
+      const [dayRows, hourRows, categoryRows, distinctDaysRow, canonicalHourRow] =
         await Promise.all([
           db.getAll<{
             date: string;
@@ -1256,6 +1258,15 @@ export function createBudgetLedger(
             `SELECT COUNT(DISTINCT budget_date) AS cnt
              FROM transactions
              WHERE confirmed = 1 AND type = 'expense'`
+          ),
+          db.getFirst<{ hour: number; total: number }>(
+            `SELECT local_hour AS hour, COALESCE(SUM(amount), 0) AS total
+             FROM transactions
+             WHERE confirmed = 1 AND type = 'expense' AND budget_date >= ? AND budget_date <= ?
+             GROUP BY local_hour
+             ORDER BY total DESC, local_hour ASC
+             LIMIT 1`,
+            [start30, today]
           ),
         ]);
 
@@ -1321,6 +1332,10 @@ export function createBudgetLedger(
         hourlyBuckets,
         categoryBuckets,
         distinctExpenseDays: distinctDaysRow?.cnt ?? 0,
+        canonicalPrePeakHour:
+          canonicalHourRow && canonicalHourRow.total > 0
+            ? parseLocalHour(canonicalHourRow.hour)
+            : null,
         peakDay,
         peakHour,
       };

@@ -8,8 +8,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.view.View
 import android.widget.RemoteViews
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 class FrugalcialPocketWidgetProvider : AppWidgetProvider() {
 
@@ -43,19 +45,26 @@ class FrugalcialPocketWidgetProvider : AppWidgetProvider() {
         private const val REQ_QUICK_ADD = 9411
         private val executor = Executors.newSingleThreadExecutor()
 
+        /** Synchronous update for BroadcastReceivers already running inside goAsync() worker threads. */
+        fun updateAllNow(context: Context) {
+            val appContext = context.applicationContext
+            try {
+                val manager = AppWidgetManager.getInstance(appContext) ?: return
+                val component = ComponentName(appContext, FrugalcialPocketWidgetProvider::class.java)
+                val ids = manager.getAppWidgetIds(component)
+                if (ids != null && ids.isNotEmpty()) {
+                    renderWidgets(appContext, manager, ids)
+                }
+            } catch (_: Throwable) {
+                // Ignore when no widget is pinned or launcher host is unavailable.
+            }
+        }
+
+        /** Non-blocking fire-and-forget update for foreground bridge and NotificationListenerService. */
         fun requestUpdateAll(context: Context) {
             val appContext = context.applicationContext
             executor.execute {
-                try {
-                    val manager = AppWidgetManager.getInstance(appContext) ?: return@execute
-                    val component = ComponentName(appContext, FrugalcialPocketWidgetProvider::class.java)
-                    val ids = manager.getAppWidgetIds(component)
-                    if (ids != null && ids.isNotEmpty()) {
-                        renderWidgets(appContext, manager, ids)
-                    }
-                } catch (_: Throwable) {
-                    // Ignore when no widget is pinned or launcher host is unavailable.
-                }
+                updateAllNow(appContext)
             }
         }
 
@@ -72,7 +81,10 @@ class FrugalcialPocketWidgetProvider : AppWidgetProvider() {
             val rootViewId = res.getIdentifier("widget_root", "id", pkg)
             val bandViewId = res.getIdentifier("widget_band_text", "id", pkg)
             val amountViewId = res.getIdentifier("widget_amount_text", "id", pkg)
-            val progressViewId = res.getIdentifier("widget_quota_progress", "id", pkg)
+            val progNormalId = res.getIdentifier("widget_progress_normal", "id", pkg)
+            val progCautionId = res.getIdentifier("widget_progress_caution", "id", pkg)
+            val progCriticalId = res.getIdentifier("widget_progress_critical", "id", pkg)
+            val progDepletedId = res.getIdentifier("widget_progress_depleted", "id", pkg)
             val addBtnId = res.getIdentifier("widget_add_btn", "id", pkg)
 
             val snap = FrugalcialDbHelper(context).use { it.readTodayWidgetSnapshot() }
@@ -95,6 +107,20 @@ class FrugalcialPocketWidgetProvider : AppWidgetProvider() {
                 snap.overspentAmount > 0L -> "-${FrugalcialNotificationListenerService.formatIdrKotlin(snap.overspentAmount)}"
                 else -> FrugalcialNotificationListenerService.formatIdrKotlin(snap.remaining)
             }
+
+            val barFillPct = if (snap.band == "depleted" && snap.overspentAmount > 0L) {
+                val safeEffective = snap.effectiveAllocation.coerceAtLeast(1L).toDouble()
+                minOf(100, maxOf(8, ((snap.overspentAmount.toDouble() / safeEffective) * 100.0).roundToInt()))
+            } else {
+                snap.displayPercent.coerceIn(0, 100)
+            }
+
+            val bandBars = listOf(
+                "normal" to progNormalId,
+                "caution" to progCautionId,
+                "critical" to progCriticalId,
+                "depleted" to progDepletedId
+            )
 
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val homeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("frugalcial://")).apply {
@@ -121,8 +147,14 @@ class FrugalcialPocketWidgetProvider : AppWidgetProvider() {
                 if (amountViewId != 0) {
                     views.setTextViewText(amountViewId, amountText)
                 }
-                if (progressViewId != 0) {
-                    views.setProgressBar(progressViewId, 100, snap.displayPercent, false)
+                for ((bandKey, barId) in bandBars) {
+                    if (barId != 0) {
+                        val isActive = snap.band == bandKey
+                        views.setViewVisibility(barId, if (isActive) View.VISIBLE else View.GONE)
+                        if (isActive) {
+                            views.setProgressBar(barId, 100, barFillPct, false)
+                        }
+                    }
                 }
                 if (rootViewId != 0) {
                     views.setOnClickPendingIntent(rootViewId, homePi)

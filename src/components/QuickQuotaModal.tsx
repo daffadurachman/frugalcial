@@ -1,12 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { formatIdr, parseIdrAmount } from '../domain/idr';
 import type { IdrAmount } from '../domain/types';
 import { MIN_TOUCH_TARGET, scaledFont } from '../ui/accessibility';
@@ -40,6 +43,12 @@ export function QuickQuotaModal({
   onClose,
   onSave,
 }: QuickQuotaModalProps) {
+  const insets = useContext(SafeAreaInsetsContext) ?? {
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  };
   const [digits, setDigits] = useState(String(initialAllocation));
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -69,8 +78,17 @@ export function QuickQuotaModal({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <View testID="quick-quota-modal" style={styles.sheet}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.backdrop}
+      >
+        <View
+          testID="quick-quota-modal"
+          style={[
+            styles.sheet,
+            { paddingBottom: Math.max(SPACING.xl, insets.bottom + SPACING.md) },
+          ]}
+        >
           <Text style={[styles.title, { fontSize: scaledFont(18, fontScale) }]}>
             Ubah Kuota Harian
           </Text>
@@ -146,7 +164,7 @@ export function QuickQuotaModal({
             </Pressable>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

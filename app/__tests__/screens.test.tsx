@@ -9,6 +9,7 @@ import { asPackageName } from '../../src/domain/types';
 import * as localFileTransfer from '../../src/backup/localFileTransfer';
 import { LedgerProvider } from '../../src/ui/LedgerProvider';
 import OnboardingScreen from '../onboarding';
+import { unstable_settings as rootUnstableSettings } from '../_layout';
 import HomeScreen from '../(tabs)/index';
 import AddTransactionScreen from '../add-transaction';
 import InsightsScreen from '../(tabs)/insights';
@@ -17,12 +18,14 @@ import SettingsScreen from '../(tabs)/settings';
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
 const mockBack = jest.fn();
+let mockCanGoBack = true;
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({
     push: mockPush,
     replace: mockReplace,
     back: mockBack,
+    canGoBack: () => mockCanGoBack,
   }),
   useLocalSearchParams: () => ({}),
   Stack: Object.assign(({ children }: { children: React.ReactNode }) => children, {
@@ -281,6 +284,28 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
 
     await waitFor(() => expect(onSavedKeypad).toHaveBeenCalledTimes(1));
     expect((await ledger.getQuotaSnapshot()).spent).toBe(40_000);
+
+    // Review Critical #1: Cold-start widget '+' deep link (canGoBack() === false) falls back to router.replace('/(tabs)')
+    expect(rootUnstableSettings).toEqual({ initialRouteName: '(tabs)' });
+    mockCanGoBack = false;
+    mockReplace.mockClear();
+    mockBack.mockClear();
+    try {
+      const deepLinkView = await render(
+        <LedgerProvider testDb={db}>
+          <AddTransactionScreen />
+        </LedgerProvider>
+      );
+      await waitFor(() => expect(deepLinkView.getByText('+10rb')).toBeTruthy());
+      await fireEvent.press(deepLinkView.getByText('+10rb'));
+      await fireEvent.press(deepLinkView.getByText('Simpan Pengeluaran'));
+      await waitFor(() =>
+        expect(mockReplace).toHaveBeenCalledWith('/(tabs)')
+      );
+      expect(mockBack).not.toHaveBeenCalled();
+    } finally {
+      mockCanGoBack = true;
+    }
   });
 
   test('SCR-04 Insights displays peak chart, pre-peak reminder toggle, 14-day pulse, and adjusts Safe Savings', async () => {

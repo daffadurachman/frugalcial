@@ -240,18 +240,22 @@ class FrugalcialDbHelper(context: Context) :
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))
 
         var hasTodayRow = false
+        var todayCarryover = 0L
+        var todayBase = settings.baseAllocation
         var effective = settings.baseAllocation
         db.rawQuery(
-            "SELECT base_allocation + carryover_amount FROM daily_budgets WHERE date = ? LIMIT 1",
+            "SELECT base_allocation, carryover_amount FROM daily_budgets WHERE date = ? LIMIT 1",
             arrayOf(today)
         ).use { c ->
             if (c.moveToFirst()) {
                 hasTodayRow = true
-                effective = maxOf(1L, c.getLong(0))
+                todayBase = maxOf(1L, c.getLong(0))
+                todayCarryover = maxOf(0L, c.getLong(1))
+                effective = todayBase + todayCarryover
             }
         }
 
-        if (!hasTodayRow && settings.rolloverMode == "accumulate") {
+        if ((!hasTodayRow || todayCarryover == 0L) && settings.rolloverMode == "accumulate") {
             db.rawQuery(
                 "SELECT date, base_allocation + carryover_amount FROM daily_budgets WHERE date < ? AND rollover_resolved = 0 ORDER BY date DESC LIMIT 1",
                 arrayOf(today)
@@ -267,7 +271,7 @@ class FrugalcialDbHelper(context: Context) :
                         if (sc.moveToFirst()) prevSpent = sc.getLong(0)
                     }
                     val leftover = maxOf(0L, prevEffective - prevSpent)
-                    effective = settings.baseAllocation + leftover
+                    effective = todayBase + leftover
                 }
             }
         }

@@ -219,7 +219,7 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
     void refreshPocketWidgetNative();
     void syncPrePeakReminderNative(
       cfg.peak_reminder_enabled && cfg.alerts_enabled,
-      ins.peakHour?.hour ?? null,
+      ins.canonicalPrePeakHour ?? ins.peakHour?.hour ?? null,
       ins.distinctExpenseDays
     );
   }, []);
@@ -437,7 +437,7 @@ export function LedgerProvider({ children, testDb }: LedgerProviderProps) {
           if ('peak_reminder_enabled' in patch || 'alerts_enabled' in patch) {
             void syncPrePeakReminderNative(
               updated.peak_reminder_enabled && updated.alerts_enabled,
-              insights?.peakHour?.hour ?? null,
+              insights?.canonicalPrePeakHour ?? insights?.peakHour?.hour ?? null,
               insights?.distinctExpenseDays ?? 0
             );
           }

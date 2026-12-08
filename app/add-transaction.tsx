@@ -121,6 +121,23 @@ export default function AddTransactionScreen({
 
   const parsedNum = Number(amountDigits.replace(/\D/g, '')) || 0;
 
+  const closeScreen = useCallback(() => {
+    if (onSaved) {
+      onSaved();
+      return;
+    }
+    const maybeRouter = router as unknown as {
+      canGoBack?: () => boolean;
+      back: () => void;
+      replace: (href: string) => void;
+    };
+    if (typeof maybeRouter.canGoBack === 'function' && !maybeRouter.canGoBack()) {
+      maybeRouter.replace('/(tabs)');
+    } else {
+      maybeRouter.back();
+    }
+  }, [onSaved, router]);
+
   const handleKeypadPress = useCallback((key: KeypadKey) => {
     setAmountDigits((prev) => applyKeypadDigit(prev, key));
     setErrorMsg(null);
@@ -150,11 +167,7 @@ export default function AddTransactionScreen({
           note: note.trim() || null,
         });
       }
-      if (onSaved) {
-        onSaved();
-      } else {
-        router.back();
-      }
+      closeScreen();
     } catch (err) {
       setErrorMsg(
         err instanceof Error && parsedNum > 0
@@ -166,11 +179,10 @@ export default function AddTransactionScreen({
     }
   }, [
     category,
+    closeScreen,
     note,
-    onSaved,
     parsedNum,
     recordManualTransaction,
-    router,
     targetId,
     txType,
     updateTransaction,
@@ -235,11 +247,7 @@ export default function AddTransactionScreen({
         setPastDayDeleted(true);
         return;
       }
-      if (onSaved) {
-        onSaved();
-      } else {
-        router.back();
-      }
+      closeScreen();
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Gagal menghapus transaksi.'
@@ -342,7 +350,7 @@ export default function AddTransactionScreen({
           </View>
 
           <Pressable
-            onPress={() => (onSaved ? onSaved() : router.back())}
+            onPress={closeScreen}
             style={styles.closeIconBtn}
             accessibilityRole="button"
             accessibilityLabel="Tutup catat transaksi"
@@ -443,7 +451,7 @@ export default function AddTransactionScreen({
 
           {pastDayDeleted ? (
             <Pressable
-              onPress={() => (onSaved ? onSaved() : router.back())}
+              onPress={closeScreen}
               style={styles.saveBtn}
               accessibilityRole="button"
             >

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useContext } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { formatIdr } from '../domain/idr';
 import type { DayStripItem, LedgerTransaction } from '../domain/types';
 import { MIN_TOUCH_TARGET, scaledFont } from '../ui/accessibility';
@@ -36,13 +37,25 @@ export function DaySummarySheet({
   onClose,
   onSelectTransaction,
 }: DaySummarySheetProps) {
+  const insets = useContext(SafeAreaInsetsContext) ?? {
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  };
   const isOver = dayItem?.status === 'overbudget';
   const isControlled = dayItem?.status === 'controlled';
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View testID="day-summary-sheet" style={styles.sheet}>
+        <View
+          testID="day-summary-sheet"
+          style={[
+            styles.sheet,
+            { paddingBottom: Math.max(SPACING.xl, insets.bottom + SPACING.md) },
+          ]}
+        >
           <View style={styles.headerRow}>
             <View style={styles.headerLeft}>
               <Text style={[styles.title, { fontSize: scaledFont(17, fontScale) }]}>

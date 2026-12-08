@@ -273,7 +273,8 @@ export default function HomeScreen({
     snapshot.rolloverResolution.kind !== 'awaiting_ask';
 
   const now = nowOverride ?? new Date();
-  const peakHour = insights?.peakHour?.hour ?? null;
+  const peakHour =
+    insights?.canonicalPrePeakHour ?? insights?.peakHour?.hour ?? null;
   const distinctExpenseDays = insights?.distinctExpenseDays ?? 0;
   const inPrePeakWindow =
     settings.peak_reminder_enabled &&

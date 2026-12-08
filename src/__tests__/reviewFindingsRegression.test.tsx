@@ -23,6 +23,8 @@ import { ConfirmationCard } from '../components/ConfirmationCard';
 import { shouldHandleKeypadKeyEvent } from '../components/NumericKeypad';
 import { SpendingPeakChart } from '../components/SpendingPeakChart';
 import { SpendingPulseGrid } from '../components/SpendingPulseGrid';
+import { QuickQuotaModal } from '../components/QuickQuotaModal';
+import { DaySummarySheet } from '../components/DaySummarySheet';
 import { TokenProgressBar } from '../components/TokenProgressBar';
 import HomeScreen, { deriveQuotaBannerAlert } from '../../app/(tabs)/index';
 import InsightsScreen from '../../app/(tabs)/insights';
@@ -180,6 +182,50 @@ describe('Final review Critical & Important findings regression suite', () => {
       settings.getByTestId('settings-scroll').props.contentContainerStyle
     );
     expect(Number(settingsStyle.paddingBottom)).toBeGreaterThanOrEqual(144);
+
+    // Review Important #4: QuickQuotaModal & DaySummarySheet honor 48dp Android 3-button bottom insets
+    const quotaModal = await render(
+      <SafeAreaInsetsContext.Provider value={threeButtonInsets}>
+        <QuickQuotaModal
+          visible
+          initialAllocation={100_000}
+          fontScale={1}
+          onClose={jest.fn()}
+          onSave={jest.fn(async () => undefined)}
+        />
+      </SafeAreaInsetsContext.Provider>
+    );
+    const quotaSheetStyle = flattenStyle(
+      quotaModal.getByTestId('quick-quota-modal').props.style
+    );
+    expect(Number(quotaSheetStyle.paddingBottom)).toBeGreaterThanOrEqual(60);
+
+    const daySheet = await render(
+      <SafeAreaInsetsContext.Provider value={threeButtonInsets}>
+        <DaySummarySheet
+          visible
+          dayItem={{
+            date: parseLocalDate('2026-12-01'),
+            isToday: false,
+            isFuture: false,
+            status: 'controlled',
+            spent: 30_000,
+            effectiveAllocation: 100_000,
+          }}
+          dateLabel="Selasa, 1 Des"
+          transactions={[]}
+          privacyMasked={false}
+          compactMode={false}
+          fontScale={1}
+          onClose={jest.fn()}
+          onSelectTransaction={jest.fn()}
+        />
+      </SafeAreaInsetsContext.Provider>
+    );
+    const daySheetStyle = flattenStyle(
+      daySheet.getByTestId('day-summary-sheet').props.style
+    );
+    expect(Number(daySheetStyle.paddingBottom)).toBeGreaterThanOrEqual(60);
   });
 
   test('Finding #4: Privacy mask hides overspend IDR, rollover celebration IDR, and Analitik Safe Savings', async () => {

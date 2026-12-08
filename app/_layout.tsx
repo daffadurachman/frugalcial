@@ -11,6 +11,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LedgerProvider } from '../src/ui/LedgerProvider';
 import { COLORS, FONTS } from '../src/ui/theme';
 
+export const unstable_settings = {
+  initialRouteName: '(tabs)',
+} as const;
+
 export const BUNDLED_FONTS = {
   PlusJakartaSans_600SemiBold,
   PlusJakartaSans_700Bold,
