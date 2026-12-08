@@ -20,18 +20,24 @@ class FrugalcialNotificationActionReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         executor.execute {
             try {
+                var privacyMasked = false
                 val result = FrugalcialDbHelper(appContext).use { helper ->
+                    privacyMasked = helper.readSettings().privacyMaskEnabled
                     helper.resolveTransactionStatus(
                         txId = txId,
                         confirmedValue = confirmedValue
                     )
                 }
-                if (confirmedValue == 1 && result.triggeredAlert != null) {
-                    FrugalcialNotificationListenerService.postQuotaAlert(
-                        context = appContext,
-                        alert = result.triggeredAlert,
-                        remainingAmount = result.remainingAmount
-                    )
+                if (confirmedValue == 1) {
+                    FrugalcialPocketWidgetProvider.requestUpdateAll(appContext)
+                    if (result.triggeredAlert != null) {
+                        FrugalcialNotificationListenerService.postQuotaAlert(
+                            context = appContext,
+                            alert = result.triggeredAlert,
+                            remainingAmount = result.remainingAmount,
+                            privacyMasked = privacyMasked
+                        )
+                    }
                 }
                 val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 nm?.cancel(notifId)
