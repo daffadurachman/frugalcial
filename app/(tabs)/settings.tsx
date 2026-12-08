@@ -26,6 +26,11 @@ import {
   pickBackupFile,
 } from '../../src/backup/localFileTransfer';
 import {
+  loadLatestPreRestoreBlob,
+  savePreRestoreEncryptedBlob,
+  type PreRestoreBackupMeta,
+} from '../../src/backup/preRestoreStore';
+import {
   loadAndroidBridgeState,
   type AndroidBridge,
 } from '../../src/native/androidBridge';
@@ -92,6 +97,9 @@ export default function SettingsScreen() {
   const [passphrase, setPassphrase] = useState('');
   const [driveClientId, setDriveClientId] = useState('');
   const [driveToken, setDriveToken] = useState<string | null>(null);
+  const [showAdvancedCloud, setShowAdvancedCloud] = useState(false);
+  const [latestPreRestore, setLatestPreRestore] =
+    useState<PreRestoreBackupMeta | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [androidBridge, setAndroidBridge] = useState<AndroidBridge | null>(null);
   const oauthStateRef = useRef<string | null>(null);
@@ -104,6 +112,11 @@ export default function SettingsScreen() {
 
   useEffect(() => {
     void loadAndroidBridgeState().then(setAndroidBridge);
+    void loadLatestPreRestoreBlob().then((found) => {
+      if (found) {
+        setLatestPreRestore(found.meta);
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -125,6 +138,7 @@ export default function SettingsScreen() {
         return;
       }
       setDriveToken(parsed.accessToken);
+      setShowAdvancedCloud(true);
       setStatusMessage(
         'Sesi Google Drive aktif. Pilih Unggah atau Pulihkan dari Cloud.'
       );
@@ -208,8 +222,16 @@ export default function SettingsScreen() {
         return;
       }
       const res = await restoreEncryptedBackup(bytes, passphrase);
+      const fallbackName = `pre-restore-${toLocalDate(new Date())}-${Date.now()}.frugalcial`;
+      const savedPre = await savePreRestoreEncryptedBlob(
+        res.preRestoreEncryptedBlob,
+        fallbackName
+      );
+      if (savedPre) {
+        setLatestPreRestore(savedPre);
+      }
       setStatusMessage(
-        `Dipulihkan (${res.restored.transactions.length} transaksi). Snapshot cadangan lama tersedia (${res.preRestoreFallback.transactions.length} transaksi).`
+        `Dipulihkan (${res.restored.transactions.length} transaksi). Cadangan pra-restore terenkripsi disimpan (${savedPre?.filename ?? fallbackName}).`
       );
     } catch (err) {
       setStatusMessage(
@@ -296,17 +318,51 @@ export default function SettingsScreen() {
         existing.fileId
       );
       const res = await restoreEncryptedBackup(blob, passphrase);
+      const fallbackName = `pre-restore-${toLocalDate(new Date())}-${Date.now()}.frugalcial`;
+      const savedPre = await savePreRestoreEncryptedBlob(
+        res.preRestoreEncryptedBlob,
+        fallbackName
+      );
+      if (savedPre) {
+        setLatestPreRestore(savedPre);
+      }
       await updateSyncMetadata({
         provider: 'google_drive',
         last_synced_at: new Date().toISOString(),
         remote_file_id: existing.fileId,
       });
       setStatusMessage(
-        `Data lokal diganti atomik (${res.restored.transactions.length} transaksi dipulihkan; ${res.preRestoreFallback.transactions.length} transaksi lama dicadangkan di memori).`
+        `Data lokal diganti atomik (${res.restored.transactions.length} transaksi dipulihkan; cadangan pra-restore disimpan ke ${savedPre?.filename ?? fallbackName}).`
       );
     } catch (err) {
       setStatusMessage(
         err instanceof Error ? err.message : 'Gagal pulihkan dari Google Drive.'
+      );
+    }
+  }
+
+  async function handleRestorePreRestoreFallback() {
+    if (!passphrase) {
+      setStatusMessage(
+        'Masukkan passphrase yang digunakan saat restore untuk membuka cadangan sebelumnya.'
+      );
+      return;
+    }
+    try {
+      const latest = await loadLatestPreRestoreBlob();
+      if (!latest) {
+        setStatusMessage('Cadangan pra-restore tidak ditemukan.');
+        return;
+      }
+      const res = await restoreEncryptedBackup(latest.blob, passphrase);
+      setStatusMessage(
+        `Cadangan pra-restore dipulihkan (${res.restored.transactions.length} transaksi).`
+      );
+    } catch (err) {
+      setStatusMessage(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memulihkan cadangan pra-restore.'
       );
     }
   }
@@ -619,36 +675,65 @@ export default function SettingsScreen() {
               <Text style={styles.pillText}>Pulihkan .frugalcial</Text>
             </Pressable>
           </View>
-          <TextInput
-            value={driveClientId}
-            onChangeText={setDriveClientId}
-            placeholder="Google OAuth Client ID (opsional)"
-            placeholderTextColor={COLORS.inkSecondary}
-            style={styles.input}
-          />
-          <View style={styles.row}>
+          {latestPreRestore ? (
             <Pressable
-              onPress={() => void handleStartDriveOAuth()}
-              style={styles.pill}
+              testID="restore-pre-backup-btn"
+              onPress={() => void handleRestorePreRestoreFallback()}
+              style={styles.secondaryBtn}
               accessibilityRole="button"
             >
-              <Text style={styles.pillText}>Hubungkan Google Drive</Text>
+              <Text style={styles.secondaryBtnText}>
+                Pulihkan Cadangan Sebelumnya
+              </Text>
             </Pressable>
-            <Pressable
-              onPress={() => void handleDrivePush()}
-              style={styles.pill}
-              accessibilityRole="button"
-            >
-              <Text style={styles.pillText}>Unggah (Simpan Lokal)</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => void handleDrivePullReplace()}
-              style={styles.pill}
-              accessibilityRole="button"
-            >
-              <Text style={styles.pillText}>Pulihkan (Ganti Lokal)</Text>
-            </Pressable>
-          </View>
+          ) : null}
+
+          <Pressable
+            testID="advanced-cloud-toggle"
+            onPress={() => setShowAdvancedCloud((v) => !v)}
+            style={styles.secondaryBtn}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showAdvancedCloud }}
+          >
+            <Text style={styles.secondaryBtnText}>
+              Sinkronisasi Cloud Lanjutan (Eksperimental)
+            </Text>
+          </Pressable>
+
+          {showAdvancedCloud ? (
+            <>
+              <TextInput
+                value={driveClientId}
+                onChangeText={setDriveClientId}
+                placeholder="Google OAuth Client ID (opsional)"
+                placeholderTextColor={COLORS.inkSecondary}
+                style={styles.input}
+              />
+              <View style={styles.row}>
+                <Pressable
+                  onPress={() => void handleStartDriveOAuth()}
+                  style={styles.pill}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.pillText}>Hubungkan Google Drive</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void handleDrivePush()}
+                  style={styles.pill}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.pillText}>Unggah (Simpan Lokal)</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void handleDrivePullReplace()}
+                  style={styles.pill}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.pillText}>Pulihkan (Ganti Lokal)</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : null}
         </View>
 
         <View style={styles.card}>

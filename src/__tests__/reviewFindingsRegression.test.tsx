@@ -231,8 +231,11 @@ describe('Final review Critical & Important findings regression suite', () => {
         <InsightsScreen />
       </LedgerProvider>
     );
-    await waitFor(() => expect(insights.getByText('Rp ••••••')).toBeTruthy());
+    await waitFor(() =>
+      expect(insights.getAllByText('Rp ••••••').length).toBeGreaterThanOrEqual(2)
+    );
     expect(insights.queryByText('Rp25.000')).toBeNull();
+    expect(insights.queryByText(/Rp75\.000/)).toBeNull();
   });
 
   test('Finding #5: RootLayout imports only the 6 used Google Font subpaths (no 32-file barrel imports)', () => {
@@ -249,7 +252,15 @@ describe('Final review Critical & Important findings regression suite', () => {
     expect(layoutSrc).toContain('@expo-google-fonts/inter/700Bold');
   });
 
-  test('Finding #6: SpendingPeakChart hides pre-peak toggle when empty and Home shows active pre-peak banner when in window', async () => {
+  test('Finding #6 & M1: SpendingPeakChart hides pre-peak toggle when empty, guards Home pre-peak banner until >=5 distinct expense days, and shows active pre-peak banner on day 5', async () => {
+    const chartSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/SpendingPeakChart.tsx'),
+      'utf8'
+    );
+    const lastImportIdx = chartSrc.lastIndexOf('\nimport ');
+    const thumbConstIdx = chartSrc.indexOf('const WEB_ACTIVE_THUMB_PROP');
+    expect(thumbConstIdx).toBeGreaterThan(lastImportIdx);
+
     const emptyChart = await render(
       <SpendingPeakChart
         title="Pengeluaran 7 hari terakhir"
@@ -276,6 +287,29 @@ describe('Final review Critical & Important findings regression suite', () => {
 
     const prePeakNow = new Date(peakDate.getTime());
     prePeakNow.setHours(18, 40, 0, 0);
+
+    // Only 1 distinct expense day (< 5) -> Home suppresses pre-peak banner
+    const earlyHome = await render(
+      <LedgerProvider testDb={db}>
+        <HomeScreen nowOverride={prePeakNow} />
+      </LedgerProvider>
+    );
+    await waitFor(() => expect(earlyHome.getByText('70.000')).toBeTruthy());
+    expect(
+      earlyHome.queryByText(/Sebentar lagi jam rawan boros/)
+    ).toBeNull();
+    await earlyHome.unmount();
+
+    // Seed 4 more distinct prior days so distinctExpenseDays === 5
+    for (let d = 1; d <= 4; d += 1) {
+      const prior = new Date(peakDate.getTime() - d * 86_400_000);
+      prior.setHours(19, 10, 0, 0);
+      await ledger.setBaseQuota(parseIdrAmount(100_000), prior);
+      await ledger.recordManualTransaction(
+        { amount: parseIdrAmount(25_000), type: 'expense', category: 'jajan' },
+        prior
+      );
+    }
 
     const home = await render(
       <LedgerProvider testDb={db}>
@@ -423,6 +457,9 @@ describe('Final review Critical & Important findings regression suite', () => {
       path.join(ROOT, 'src/components/QuickAmountInput.tsx'),
       path.join(ROOT, 'src/components/SpendingPeakChart.tsx'),
       path.join(ROOT, 'src/components/SpendingPulseGrid.tsx'),
+      path.join(ROOT, 'src/components/CategoryLeakCard.tsx'),
+      path.join(ROOT, 'src/components/QuickQuotaModal.tsx'),
+      path.join(ROOT, 'src/components/DaySummarySheet.tsx'),
     ];
     const offending: string[] = [];
     for (const file of targets) {

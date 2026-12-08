@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { CategoryLeakCard } from '../../src/components/CategoryLeakCard';
 import {
   SpendingPeakChart,
   type ChartBarDatum,
@@ -23,8 +24,9 @@ import {
   parseIdrAmount,
   parseSignedIdrDelta,
 } from '../../src/domain/idr';
-import type { LedgerTransaction } from '../../src/domain/types';
+import type { LedgerTransaction, TransactionCategory } from '../../src/domain/types';
 import type { BucketFilter } from '../../src/ledger/budgetLedger';
+import { getCategoryMeta } from '../../src/ui/categories';
 import { useLedger } from '../../src/ui/LedgerProvider';
 import {
   computeEffectiveFontScale,
@@ -162,6 +164,14 @@ export default function InsightsScreen() {
     }
   }
 
+  async function handleSelectCategory(category: TransactionCategory) {
+    await loadDrillPage(
+      { kind: 'category', category, windowDays: insightsWindowDays },
+      `Kategori ${getCategoryMeta(category).label}`,
+      1
+    );
+  }
+
   const customAmount = Number(savingsInput.replace(/\D/g, '')) || 0;
   const totalPages = drillState
     ? Math.max(1, Math.ceil(drillState.totalCount / 25))
@@ -295,6 +305,16 @@ export default function InsightsScreen() {
           onTogglePeakReminder={(next) =>
             void updateSettings({ peak_reminder_enabled: next })
           }
+          distinctExpenseDays={insights.distinctExpenseDays}
+          privacyMasked={settings.privacy_mask_enabled}
+        />
+
+        <CategoryLeakCard
+          buckets={insights.categoryBuckets}
+          windowDays={insightsWindowDays}
+          privacyMasked={settings.privacy_mask_enabled}
+          fontScale={effectiveScale}
+          onSelectCategory={(cat) => void handleSelectCategory(cat)}
         />
 
         {habitSummary ? (

@@ -6,6 +6,7 @@ import { migrateDatabase } from '../../src/db/migrations';
 import { createBudgetLedger } from '../../src/ledger/budgetLedger';
 import { parseIdrAmount } from '../../src/domain/idr';
 import { asPackageName } from '../../src/domain/types';
+import * as localFileTransfer from '../../src/backup/localFileTransfer';
 import { LedgerProvider } from '../../src/ui/LedgerProvider';
 import OnboardingScreen from '../onboarding';
 import HomeScreen from '../(tabs)/index';
@@ -139,10 +140,14 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
       : scroll.props.contentContainerStyle;
     expect(contentStyle.paddingBottom).toBeGreaterThanOrEqual(96);
 
-    // Non-blocking ask banner visible alongside Pocket Card
+    // M4: Max 1 banner above Hero Pocket Card — non-blocking ask banner wins priority over Android setup card
     expect(getByText(/Sisa kemarin Rp100\.000/)).toBeTruthy();
-    // Android 13+ Restricted Settings 2-step unlock card visible
-    expect(getByText(/Allow restricted settings/i)).toBeTruthy();
+    expect(queryByText(/Allow restricted settings/i)).toBeNull();
+    // Once ask rollover is resolved, Android 13+ Restricted Settings 2-step unlock card surfaces cleanly
+    await fireEvent.press(getByText('Simpan ke Safe Savings'));
+    await waitFor(() =>
+      expect(getByText(/Allow restricted settings/i)).toBeTruthy()
+    );
     // Pending cards capped at 2 + "+1 menunggu" expander (zero legacy English)
     expect(getByText('+1 menunggu')).toBeTruthy();
     expect(queryByText('+1 pending')).toBeNull();
@@ -220,6 +225,23 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
         presetNote: 'Kopi',
       },
     });
+
+    // M4: Tapping "Atur Kuota" opens QuickQuotaModal inline instead of pushing /onboarding
+    mockPush.mockClear();
+    await fireEvent.press(view.getByLabelText('Atur Kuota'));
+    expect(mockPush).not.toHaveBeenCalledWith('/onboarding');
+    await waitFor(() => expect(view.getByText('Ubah Kuota Harian')).toBeTruthy());
+    await fireEvent.press(view.getByText('Rp150rb'));
+    await fireEvent.press(view.getByText('Simpan Kuota'));
+    await waitFor(() => expect(view.getByText('150.000')).toBeTruthy());
+
+    // M4: Tapping yesterday's DateStrip pill opens DaySummarySheet without mutating today's Hero Pocket Card
+    const yesterdayIso = (await ledger.getHabitSummary()).fiveDayStrip[2]!.date;
+    await fireEvent.press(view.getByTestId(`date-pill-${yesterdayIso}`));
+    await waitFor(() =>
+      expect(view.getByTestId('day-summary-sheet')).toBeTruthy()
+    );
+    expect(view.getByText('150.000')).toBeTruthy();
   });
 
   test('SCR-03 Quick Add records Rp15.000 via chip and Rp25.000 via 000 keypad in <=3 taps with Title Case categories', async () => {
@@ -281,6 +303,8 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
     await waitFor(() => expect(getByText('Rp60.000')).toBeTruthy());
     expect(getByText(/hari terakhir sesuai kuota/)).toBeTruthy();
     expect(getByText('Ingatkan 30 menit sebelum jam rawan boros')).toBeTruthy();
+    // F2: CategoryLeakCard renders in Analitik
+    expect(getByText(/Kategori Bocor Halus/)).toBeTruthy();
 
     await fireEvent(getByTestId('peak-reminder-switch'), 'valueChange', true);
     await waitFor(async () => {
@@ -332,5 +356,82 @@ describe('Expo Router screens SCR-01 through SCR-05', () => {
     expect(getByText('Saweria')).toBeTruthy();
     expect(getByText('Ko-fi')).toBeTruthy();
     expect(getByText('GitHub Issues')).toBeTruthy();
+
+    // M5: Google Drive BYO OAuth Client ID is folded inside advanced accordion by default
+    expect(
+      getByText('Sinkronisasi Cloud Lanjutan (Eksperimental)')
+    ).toBeTruthy();
+  });
+
+  test('SCR-05 Settings expands advanced cloud accordion and persists + recovers pre-restore backup fallback', async () => {
+    const db1 = createNodeSqliteExecutor(':memory:');
+    await migrateDatabase(db1, { enableWal: false, seedDefaultRules: false });
+    const ledger1 = createBudgetLedger(db1);
+    await ledger1.setBaseQuota(parseIdrAmount(90_000));
+    await ledger1.recordManualTransaction({
+      amount: parseIdrAmount(20_000),
+      type: 'expense',
+      category: 'jajan',
+    });
+    const exported = await ledger1.exportEncryptedBackup('kunci-123');
+
+    const db2 = createNodeSqliteExecutor(':memory:');
+    await migrateDatabase(db2, { enableWal: false, seedDefaultRules: false });
+    const ledger2 = createBudgetLedger(db2);
+    await ledger2.setBaseQuota(parseIdrAmount(140_000));
+    await ledger2.recordManualTransaction({
+      amount: parseIdrAmount(35_000),
+      type: 'expense',
+      category: 'makan',
+    });
+    await ledger2.recordManualTransaction({
+      amount: parseIdrAmount(15_000),
+      type: 'expense',
+      category: 'transport',
+    });
+
+    const pickSpy = jest
+      .spyOn(localFileTransfer, 'pickBackupFile')
+      .mockResolvedValue(exported.blob);
+
+    try {
+      const view = await render(
+        <LedgerProvider testDb={db2}>
+          <SettingsScreen />
+        </LedgerProvider>
+      );
+
+      await waitFor(() =>
+        expect(view.getByTestId('advanced-cloud-toggle')).toBeTruthy()
+      );
+      expect(
+        view.queryByPlaceholderText('Google OAuth Client ID (opsional)')
+      ).toBeNull();
+
+      await fireEvent.press(view.getByTestId('advanced-cloud-toggle'));
+      expect(
+        view.getByPlaceholderText('Google OAuth Client ID (opsional)')
+      ).toBeTruthy();
+
+      await fireEvent.changeText(
+        view.getByPlaceholderText('Passphrase enkripsi'),
+        'kunci-123'
+      );
+      await fireEvent.press(view.getByText('Pulihkan .frugalcial'));
+
+      await waitFor(() =>
+        expect(view.getByTestId('restore-pre-backup-btn')).toBeTruthy()
+      );
+      expect((await ledger2.getQuotaSnapshot()).baseAllocation).toBe(90_000);
+
+      // Emergency pre-restore recovery brings back the 140k / 2-tx database!
+      await fireEvent.press(view.getByTestId('restore-pre-backup-btn'));
+      await waitFor(async () => {
+        expect((await ledger2.getQuotaSnapshot()).baseAllocation).toBe(140_000);
+      });
+      expect((await ledger2.getTodayTransactions())).toHaveLength(2);
+    } finally {
+      pickSpy.mockRestore();
+    }
   });
 });

@@ -1,7 +1,7 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { DayStripItem } from '../domain/types';
-import { scaledFont } from '../ui/accessibility';
+import { MIN_TOUCH_TARGET, scaledFont } from '../ui/accessibility';
 import { COLORS, FONTS, RADIUS, SPACING, TABULAR_NUMS } from '../ui/theme';
 
 const WEEKDAYS_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'] as const;
@@ -11,6 +11,7 @@ export interface DateStripProps {
   readonly controlledDaysLast7: number;
   readonly trackedDaysLast7: number;
   readonly fontScale: number;
+  readonly onSelectDate?: (item: DayStripItem) => void;
 }
 
 function getLocalDayParts(localDate: string): { weekday: string; dayNum: string } {
@@ -30,6 +31,7 @@ export function DateStrip({
   controlledDaysLast7,
   trackedDaysLast7,
   fontScale,
+  onSelectDate,
 }: DateStripProps) {
   return (
     <View style={styles.container}>
@@ -42,17 +44,11 @@ export function DateStrip({
               : item.status === 'overbudget'
               ? COLORS.stateDepletedBar
               : 'transparent';
+          const canSelectPastDay =
+            Boolean(onSelectDate) && !item.isToday && !item.isFuture;
 
-          return (
-            <View
-              key={item.date}
-              testID={`date-pill-${item.date}`}
-              style={[
-                styles.pill,
-                item.isToday && styles.pillToday,
-                item.isFuture && styles.pillFuture,
-              ]}
-            >
+          const inner = (
+            <>
               <Text
                 style={[
                   styles.weekdayText,
@@ -73,6 +69,35 @@ export function DateStrip({
                 {dayNum}
               </Text>
               <View style={[styles.dot, { backgroundColor: dotColor }]} />
+            </>
+          );
+
+          if (canSelectPastDay) {
+            return (
+              <Pressable
+                key={item.date}
+                testID={`date-pill-${item.date}`}
+                onPress={() => onSelectDate?.(item)}
+                style={[styles.pill]}
+                accessibilityRole="button"
+                accessibilityLabel={`Lihat ringkasan tanggal ${item.date}`}
+              >
+                {inner}
+              </Pressable>
+            );
+          }
+
+          return (
+            <View
+              key={item.date}
+              testID={`date-pill-${item.date}`}
+              style={[
+                styles.pill,
+                item.isToday && styles.pillToday,
+                item.isFuture && styles.pillFuture,
+              ]}
+            >
+              {inner}
             </View>
           );
         })}
@@ -106,7 +131,8 @@ const styles = StyleSheet.create({
   },
   pill: {
     flex: 1,
-    minHeight: 62,
+    minWidth: MIN_TOUCH_TARGET,
+    minHeight: Math.max(62, MIN_TOUCH_TARGET),
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.surfaceWhite,
     borderWidth: 1,
