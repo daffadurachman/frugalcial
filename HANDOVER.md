@@ -1,6 +1,6 @@
-# Panduan Handover Frugalcial
+# Panduan Handover Frugalcial (Untuk Azizah)
 
-Dokumen ini dibuat supaya siapa pun (termasuk yang tidak terbiasa dengan hal teknis) bisa langsung paham apa itu **Frugalcial**, cara mencoba aplikasinya, cara mengubahnya pakai AI (*vibe coding*), dan daftar PR yang masih perlu dibereskan bersama.
+Dokumen ini dibuat khusus untuk **Azizah** supaya bisa langsung paham apa itu **Frugalcial**, cara mencoba aplikasinya, cara mengubah dan menambah fitur pakai AI (*vibe coding*) dengan prompt siap copy-paste, serta daftar PR yang bisa dibagi bersama Daffa.
 
 ---
 
@@ -70,14 +70,62 @@ Supaya perubahanmu aman dan tidak merusak bagian lain, selalu ingat 4 hal ini:
 3. **Selalu minta AI cek ulang setelah mengedit:** Setiap selesai minta perubahan, tutup dengan perintah ke AI: *"Tolong jalankan `npm run typecheck` dan `npm test` untuk pastikan tidak ada yang error."*
 4. **Simpan perubahan secara bertahap:** Minta AI buat *branch* terpisah untuk eksperimen besar agar `main` tetap bersih dan aman.
 
-### Contoh Prompt Siap Pakai untuk AI
+### Prompt Siap Copy-Paste untuk Vibe Coding
 
-- **Ubah teks atau tampilan:**
-  > *"Buka `app/(tabs)/index.tsx`. Saya ingin mengubah kalimat di kartu kosong kuota hari ini menjadi lebih santai dan ramah. Tolong sesuaikan juga warnanya mengikuti aturan di `DESIGN.md`. Setelah selesai, jalankan `npm run typecheck`."*
-- **Tambah kategori pengeluaran baru:**
-  > *"Saya ingin menambah kategori baru bernama 'Hobi' dengan ikon yang cocok. Tolong cek `src/ui/categories.tsx` dan bagian lain yang terkait (seperti schema dan komponen UI), lalu jalankan `npm run typecheck` dan `npm test`."*
-- **Perbaiki bug atau error yang muncul:**
-  > *"Saat saya klik [nama tombol], muncul [jelaskan kejadiannya]. Tolong cari penyebabnya, perbaiki secukupnya tanpa mengubah fitur lain, lalu jalankan verifikasi."*
+Cukup salin salah satu prompt di bawah ini, ganti bagian di dalam tanda kurung siku `[...]`, lalu kirim ke AI coding assistant kamu.
+
+#### 0. Prompt Wajib Setiap Buka Chat AI Baru (Biar AI Nyambung & Bahasa Sederhana)
+```text
+Halo! Saya Azizah, non-teknis, dan saya sedang melakukan vibe coding untuk proyek Frugalcial ini.
+Tolong baca dulu file HANDOVER.md dan DESIGN.md supaya paham aturan mainnya.
+Selama membantu saya:
+1. Jelaskan semua hal dengan bahasa Indonesia sehari-hari yang sederhana, hindari istilah teknis yang rumit.
+2. Jaga prinsip utama aplikasi: zero-telemetry (data keuangan tetap lokal di perangkat, jangan kirim data ke server luar).
+3. Setiap selesai mengubah kode, jalankan `npm run typecheck` dan `npm test` untuk cek hasilnya.
+Sudah siap? Jawab singkat saja kalau sudah paham konteks proyeknya.
+```
+
+#### 1. Minta AI Jalankan Aplikasi di Browser Laptop
+```text
+Tolong jalankan aplikasi Frugalcial versi web di laptop ini (`npm run web`) supaya saya bisa lihat tampilannya langsung di browser. Kalau ada error atau butuh `npm install` dulu, tolong bantu sekalian dan beri tahu alamat link yang harus saya buka.
+```
+
+#### 2. Ubah Teks, Warna, atau Tampilan Layar
+```text
+Saya mau mengubah tampilan di bagian [pilih: Layar Kuota / Analitik / Setelan / Catat Transaksi / Onboarding].
+Yang saya inginkan: [tulis maumu, contoh: kalimat di kartu utama terasa terlalu kaku, tolong ubah jadi lebih santai dan ramah, atau ubah ukuran tombolnya lebih besar].
+Tolong tetap ikuti warna dan gaya desain dari DESIGN.md. Setelah selesai mengedit, jalankan `npm run typecheck` dan beri tahu apa saja yang berubah.
+```
+
+#### 3. Tambah Fitur atau Ide Baru (Diskusi Dulu Sebelum Eksekusi)
+```text
+Saya punya ide fitur baru: [ceritakan idemu bebas dengan bahasamu sendiri, contoh: saya mau ada tombol cepat untuk catatan kopi harian Rp15.000].
+Sebelum langsung mengubah kode, tolong jelaskan rencanamu dalam 3-5 poin sederhana: file apa yang akan diubah dan apakah aman untuk database/perhitungan kuota. Tunggu persetujuan saya dulu sebelum mengedit file.
+```
+
+#### 4. Tambah Bank / E-Wallet atau Perbaiki Notifikasi yang Tidak Terbaca
+```text
+Saya dapat notifikasi bank/e-wallet yang belum terbaca otomatis oleh Frugalcial.
+Nama bank/aplikasinya: [contoh: BSI Mobile / Bank Mega / Flip].
+Contoh teks notifikasinya persis seperti ini: "[paste contoh teks notifikasi, nominalnya boleh disamarkan misalnya Rp50.000]".
+Tolong cek `src/parser/defaultRules.json` dan tes parser di `src/parser/__tests__/parser.test.ts`, tambahkan/perbaiki aturannya dengan aman, lalu jalankan `npm test` untuk membuktikan notifikasi ini bisa terbaca.
+```
+
+#### 5. Perbaiki Error atau Tampilan Aneh
+```text
+Saya menemukan masalah saat mencoba aplikasi: [jelaskan apa yang diklik dan apa yang terjadi, atau lampirkan screenshot].
+Tolong cari penyebabnya, perbaiki secukupnya tanpa mengubah fitur lain yang sudah jalan, lalu jalankan `npm run typecheck` dan `npm test` untuk memastikan semuanya aman.
+```
+
+#### 6. Bereskan Link Placeholder di Menu Setelan
+```text
+Buka `app/(tabs)/settings.tsx` dan cek link eksternal (Saweria, Ko-fi, GitHub Issues, dan URL update rules).
+Tolong ganti link tersebut menjadi:
+- Saweria: [isi link atau tulis: biarkan / sembunyikan dulu]
+- Ko-fi: [isi link atau tulis: biarkan / sembunyikan dulu]
+- GitHub Issues: [isi link repo GitHub kalian]
+Setelah diubah, jalankan `npm run typecheck` dan `npm test`.
+```
 
 ---
 
