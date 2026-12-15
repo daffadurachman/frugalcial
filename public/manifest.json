@@ -1,0 +1,9 @@
+{
+  "name": "Frugalcial",
+  "short_name": "Frugalcial",
+  "description": "Zero-telemetry local-first Indonesian daily spending quota tracker",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F7F5",
+  "theme_color": "#17191C"
+}
