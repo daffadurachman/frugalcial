@@ -35,9 +35,15 @@ describe('FloatingNavShell (mobile floating pill + detached FAB and desktop rail
 
     await fireEvent.press(view.getByLabelText('Catat transaksi baru'));
     expect(onPressAdd).toHaveBeenCalledTimes(1);
+
+    // Mobile Tools -> Split Bill menu integration
+    await fireEvent.press(view.getByTestId('nav-tab-tools'));
+    expect(view.getByTestId('mobile-tools-menu')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('mobile-tools-split-bill'));
+    expect(onSelectTab).toHaveBeenCalledWith('split-bill');
   });
 
-  test('DesktopSideRail renders wordmark, + Catat pill CTA, and 3 stacked tabs', async () => {
+  test('DesktopSideRail renders wordmark, + Catat pill CTA, 3 stacked tabs, and Tools -> Split Bill section', async () => {
     const onSelectTab = jest.fn();
     const onPressAdd = jest.fn();
 
@@ -50,10 +56,16 @@ describe('FloatingNavShell (mobile floating pill + detached FAB and desktop rail
     );
 
     expect(view.getByText('Frugalcial')).toBeTruthy();
+    expect(view.getByText('Tools')).toBeTruthy();
+    expect(view.getByText('Split Bill')).toBeTruthy();
+
     await fireEvent.press(view.getByText('Catat'));
     expect(onPressAdd).toHaveBeenCalledTimes(1);
 
     await fireEvent.press(view.getByText('Setelan'));
     expect(onSelectTab).toHaveBeenCalledWith('settings');
+
+    await fireEvent.press(view.getByTestId('rail-tab-split-bill'));
+    expect(onSelectTab).toHaveBeenCalledWith('split-bill');
   });
 });
