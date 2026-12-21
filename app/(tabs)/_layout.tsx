@@ -2,21 +2,22 @@ import React from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Slot, Tabs, usePathname, useRouter } from 'expo-router';
 import {
+  ALL_NAV_ITEMS,
   DesktopSideRail,
   FloatingNavPill,
-  TAB_ITEMS,
   type TabRouteName,
 } from '../../src/components/FloatingNavShell';
 import { COLORS } from '../../src/ui/theme';
 
 function resolveRouteFromPath(pathname: string): TabRouteName {
+  if (pathname.includes('split-bill')) return 'split-bill';
   if (pathname.includes('insights')) return 'insights';
   if (pathname.includes('settings')) return 'settings';
   return 'index';
 }
 
 function routeToHref(route: TabRouteName) {
-  return TAB_ITEMS.find((item) => item.route === route)?.href ?? '/(tabs)';
+  return ALL_NAV_ITEMS.find((item) => item.route === route)?.href ?? '/(tabs)';
 }
 
 export default function TabsLayout() {
@@ -50,7 +51,11 @@ export default function TabsLayout() {
       tabBar={({ state }) => {
         const current = state.routes[state.index]?.name;
         const activeRoute: TabRouteName =
-          current === 'insights' || current === 'settings' ? current : 'index';
+          current === 'insights' ||
+          current === 'settings' ||
+          current === 'split-bill'
+            ? current
+            : 'index';
 
         return (
           <FloatingNavPill
@@ -64,6 +69,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" options={{ title: 'Kuota' }} />
       <Tabs.Screen name="insights" options={{ title: 'Analitik' }} />
       <Tabs.Screen name="settings" options={{ title: 'Setelan' }} />
+      <Tabs.Screen name="split-bill" options={{ title: 'Split Bill' }} />
     </Tabs>
   );
 }
